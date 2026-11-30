@@ -2,7 +2,7 @@
   "name": "FileKit — Local File Tools",
   "short_name": "FileKit",
   "description": "Private, browser-based file conversion and comparison tools.",
-  "start_url": "./",
+  "start_url": "./library.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f4f6fb",

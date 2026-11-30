@@ -25,6 +25,18 @@ Use **Install FileKit** in the app header when the browser offers installation. 
 
 See [FileKit implementation notes](apps/filekit/README.md) for build, privacy and fidelity details.
 
+## File library and smart organization
+
+Open the **File Library** from the FileKit header or visit `/library.html`. It provides a persistent, searchable local library with favorites, recent files, editable purpose labels, automatic tags, category views, file previews, and a reviewable archive for older items.
+
+The library stores file metadata separately from file content in IndexedDB. It requests persistent browser storage where supported, but the browser and user profile control quota and eviction. Important files should still be backed up outside the browser. Selected files are never sent to a FileKit processing backend.
+
+Storage compression is adaptive and conservative: eligible text-like formats (such as TXT, CSV, JSON, XML, Markdown and source files) are gzip-compressed only when the result saves at least 8%. PDFs, Office documents, images, archives and other formats that are already compressed or fidelity-sensitive are stored unchanged.
+
+**Smart Organizer** scans a selected folder and previews a proposed category/year structure before any change. It uses file names, types and existing folder context to label files, routes uncertain items to a Review folder, skips common generated/system folders, and avoids overwriting collisions. On browsers with directory write support, it copies and size-verifies each file before removing the original. Other browsers can download the proposed structure as a ZIP without changing the source folder.
+
+The browser-local library and the physical-folder organizer are separate: adding files creates a managed copy in the library; organizing a folder changes the selected folder only after the preview is approved.
+
 ## Install and offline use
 
 FileKit is a Progressive Web App shell. On supported browsers, install it from the in-app **Install FileKit** action or the browser's install menu. The app must be served from HTTPS (or localhost). The service worker caches the app shell after a successful first visit; this is not an air-gapped first-run installer. Browser storage can be cleared or evicted by the browser, so do not treat cached files as permanent.

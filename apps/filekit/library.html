@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7f8fb">
+  <meta name="description" content="A private, local-first file library with smart labels, automatic organization and adaptive storage.">
+  <title>FileKit Library</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./library.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./library.html" aria-label="FileKit Library home">
+      <span class="brand-mark">F</span>
+      <span><strong>FileKit</strong><small>LIBRARY</small></span>
+    </a>
+    <nav class="topnav" aria-label="Main navigation">
+      <a class="selected" href="./library.html">Library</a>
+      <a href="./index.html">File tools</a>
+    </nav>
+    <div class="top-actions">
+      <button class="button quiet" id="organizeButton" type="button">Organize a folder</button>
+      <button class="button primary" id="addButton" type="button">Add files</button>
+      <input id="filePicker" type="file" multiple hidden>
+      <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-label">WORKSPACE</div>
+      <button class="side-link active" data-view="library"><span class="side-icon">▦</span> All files <span class="side-count" id="allCount">0</span></button>
+      <button class="side-link" data-view="favorites"><span class="side-icon">☆</span> Favorites <span class="side-count" id="favoriteCount">0</span></button>
+      <button class="side-link" data-view="recent"><span class="side-icon">◷</span> Recent</button>
+      <button class="side-link" data-view="archives"><span class="side-icon">▤</span> Archives <span class="side-count" id="archiveCount">0</span></button>
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-label">CATEGORIES</div>
+      <div id="categoryNav" class="category-nav">
+        <button class="side-link" data-category="Documents"><span class="category-dot docs"></span> Documents</button>
+        <button class="side-link" data-category="Work"><span class="category-dot work"></span> Work</button>
+        <button class="side-link" data-category="Personal"><span class="category-dot personal"></span> Personal</button>
+        <button class="side-link" data-category="Media"><span class="category-dot media"></span> Media</button>
+        <button class="side-link" data-category="Data"><span class="category-dot data"></span> Data</button>
+        <button class="side-link" data-category="Development"><span class="category-dot dev"></span> Development</button>
+        <button class="side-link" data-category="Archives"><span class="category-dot archive"></span> Archive files</button>
+        <button class="side-link" data-category="Review"><span class="category-dot review"></span> Needs review</button>
+      </div>
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-label">YOUR TAGS</div>
+      <div class="tag-list" id="tagNav"><span class="muted small">Tags appear as you add files.</span></div>
+      <div class="sidebar-bottom">
+        <div class="storage-label"><span>Local storage</span><span id="storagePercent">On this device</span></div>
+        <div class="storage-track"><span id="storageBar"></span></div>
+        <p id="storageText">Your files stay in this browser profile.</p>
+        <button class="text-button" id="persistButton" type="button">Protect local storage</button>
+      </div>
+    </aside>
+
+    <section class="content">
+      <div class="welcome-row">
+        <div>
+          <div class="eyebrow">YOUR PRIVATE FILE SPACE</div>
+          <h1 id="pageTitle">Everything, in its place.</h1>
+          <p id="pageSubtitle">One calm home for the files you care about. Search by name, purpose or tag.</p>
+        </div>
+        <div class="welcome-actions">
+          <button class="button quiet" id="archiveReviewButton" type="button">Review old files</button>
+          <button class="button primary" id="addAnotherButton" type="button">＋ Add to library</button>
+        </div>
+      </div>
+
+      <section class="stat-grid" aria-label="Library overview">
+        <article class="stat-card"><span class="stat-label">FILES IN LIBRARY</span><strong id="statFiles">0</strong><span class="stat-foot">Stored on this device</span></article>
+        <article class="stat-card"><span class="stat-label">STORAGE USED</span><strong id="statStorage">0 B</strong><span class="stat-foot" id="statStorageFoot">Local library footprint</span></article>
+        <article class="stat-card"><span class="stat-label">SPACE SAVED</span><strong id="statSaved">0 B</strong><span class="stat-foot">Adaptive compression</span></article>
+        <article class="stat-card"><span class="stat-label">ARCHIVED</span><strong id="statArchived">0</strong><span class="stat-foot">Out of your active view</span></article>
+      </section>
+
+      <section class="library-toolbar">
+        <div class="search-wrap"><span class="search-icon">⌕</span><input id="searchInput" type="search" placeholder="Search files, purpose or tags" autocomplete="off"><kbd> / </kbd></div>
+        <div class="toolbar-controls">
+          <label class="sr-only" for="sortSelect">Sort files</label>
+          <select id="sortSelect"><option value="recent">Recently added</option><option value="name">Name A–Z</option><option value="oldest">Oldest added</option><option value="largest">Largest first</option></select>
+          <div class="view-toggle" aria-label="View mode"><button id="gridView" class="selected" aria-label="Grid view" type="button">▦</button><button id="listView" aria-label="List view" type="button">☷</button></div>
+        </div>
+      </section>
+
+      <div class="active-filters" id="activeFilters"></div>
+      <section class="drop-hint" id="dropZone">
+        <div class="drop-symbol">＋</div>
+        <div><strong>Drop files to add them to your library</strong><span>Files are indexed and stored locally. Supported text files are compressed only when it saves meaningful space.</span></div>
+        <button class="text-button" id="browseButton" type="button">Browse files</button>
+      </section>
+      <div class="results-heading"><div><h2 id="resultsTitle">Your files</h2><span id="resultsCount">No files yet</span></div><button id="clearSearch" class="text-button hidden" type="button">Clear filters</button></div>
+      <div id="fileGrid" class="file-grid" aria-live="polite"></div>
+      <div id="emptyState" class="empty-state">
+        <div class="empty-art"><span></span><span></span><span></span></div>
+        <h3>Your library starts here</h3>
+        <p>Add a few files or bring in a whole folder. FileKit will suggest useful labels and keep everything searchable.</p>
+        <div class="row-center"><button class="button primary" id="emptyAddButton" type="button">Add your first files</button><button class="button quiet" id="emptyOrganizeButton" type="button">Organize a folder</button></div>
+      </div>
+      <div id="statusMessage" class="status-message" role="status" aria-live="polite"></div>
+    </section>
+
+    <aside class="details-panel" id="detailsPanel" aria-label="File details">
+      <div class="details-empty"><div class="details-icon">⌁</div><strong>Select a file</strong><span>Purpose, tags, storage and quick actions will appear here.</span></div>
+    </aside>
+  </main>
+
+  <dialog id="organizerDialog" class="modal">
+    <form method="dialog" class="modal-head"><div><span class="eyebrow">SMART ORGANIZER</span><h2>Bring order to a folder.</h2><p>FileKit reads file names, types and existing folder context to suggest a clean structure.</p></div><button class="close-button" value="cancel" aria-label="Close">×</button></form>
+    <div class="organizer-intro"><div class="organizer-icon">↗</div><div><strong>Preview first. Move only when you approve.</strong><span>Originals are removed only after the new copy is written and size-verified. Files with unclear purpose go to Review.</span></div></div>
+    <div class="organizer-stats" id="organizerStats"><span>Choose a folder to see the proposed changes.</span></div>
+    <div class="plan-list" id="planList"></div>
+    <div class="modal-footer"><span id="organizerStatus" role="status">Folder access stays on your device.</span><div><button class="button quiet" id="chooseFolderButton" type="button">Choose folder</button><button class="button primary" id="applyPlanButton" type="button" disabled>Apply organization</button><button class="button primary hidden" id="downloadPlanButton" type="button">Download organized ZIP</button></div></div>
+  </dialog>
+
+  <dialog id="archiveDialog" class="modal compact-modal">
+    <form method="dialog" class="modal-head"><div><span class="eyebrow">CLEAN UP YOUR LIBRARY</span><h2>Archive older files.</h2><p>Archived files stay searchable and can be restored at any time.</p></div><button class="close-button" value="cancel" aria-label="Close">×</button></form>
+    <div class="field-row"><label for="archiveAge">Not opened in</label><select id="archiveAge"><option value="90">90 days</option><option value="180" selected>180 days</option><option value="365">1 year</option></select></div>
+    <div class="archive-summary" id="archiveSummary">Review files before archiving.</div>
+    <div class="plan-list compact-list" id="archiveList"></div>
+    <div class="modal-footer"><span>Favorites are always excluded.</span><div><button class="button quiet" value="cancel">Cancel</button><button class="button primary" id="archiveConfirmButton" type="button" disabled>Archive selected files</button></div></div>
+  </dialog>
+
+  <script type="module" src="./library-ui.js"></script>
+</body>
+</html>

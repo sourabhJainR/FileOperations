@@ -56,3 +56,12 @@ AES-256 encryption and authenticated decryption run locally through qpdf WebAsse
 PDF raster compression is lossy and removes selectable text/vector content. PDF pixel comparison depends on render scale and threshold; it does not prove semantic equivalence or compare signatures/metadata. Browser memory can exceed source file size by several times during decoding. Tune limits with target-device testing.
 
 Files are processed locally in the browser and are not uploaded to a FileKit processing backend. Browser extensions, compromised devices and downloaded outputs remain outside this privacy boundary.
+
+
+## File library and smart organizer
+
+The Library is available at `/library.html` and runs without an application server. It uses IndexedDB with separate metadata and blob stores, keeps file bytes on the device, supports favorites/recent/tags/search, and compresses eligible text files with gzip only when the savings exceed the configured threshold. Files in already-compressed formats are not recompressed.
+
+The Smart Organizer uses file names, extensions and current folder context to build a deterministic, preview-first move plan. It skips common generated/system directories and low-confidence files are routed to Review. The File System Access API path copies and verifies destination bytes before attempting source removal; browsers without directory write support receive an organized ZIP instead. Archiving is an explicit review-and-apply action; favorites are excluded.
+
+Browser storage is subject to local quota and eviction. The library is not a cloud backup, and users should keep independent backups of important files.
