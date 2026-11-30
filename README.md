@@ -35,7 +35,7 @@ Storage compression is adaptive and conservative: eligible text-like formats (su
 
 **Smart Organizer** scans a selected folder and previews a proposed category/year structure before any change. It uses file names, types and existing folder context to label files, routes uncertain items to a Review folder, skips common generated/system folders, and avoids overwriting collisions. On browsers with directory write support, it copies and size-verifies each file before removing the original. Other browsers can download the proposed structure as a ZIP without changing the source folder.
 
-The browser-local library and the physical-folder organizer are separate: adding files creates a managed copy in the library; organizing a folder changes the selected folder only after the preview is approved.
+The browser-local library and the physical-folder organizer are separate: adding files creates a managed copy in the library; organizing a folder changes the selected folder only after the preview is approved. Archiving is a logical state inside the browser library, not a separate cold-storage tier; it retains the file for restore and does not itself reduce storage use.
 
 ## Install and offline use
 

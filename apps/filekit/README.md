@@ -65,3 +65,8 @@ The Library is available at `/library.html` and runs without an application serv
 The Smart Organizer uses file names, extensions and current folder context to build a deterministic, preview-first move plan. It skips common generated/system directories and low-confidence files are routed to Review. The File System Access API path copies and verifies destination bytes before attempting source removal; browsers without directory write support receive an organized ZIP instead. Archiving is an explicit review-and-apply action; favorites are excluded.
 
 Browser storage is subject to local quota and eviction. The library is not a cloud backup, and users should keep independent backups of important files.
+
+
+The Library is a separate production HTML entry point. The Vite build includes both `index.html` (the original tools) and `library.html` (the new library) so the browser and installed PWA can open either route.
+
+Library archiving is a logical archive within the browser library, not a separate disk tier or cloud cold-storage service. It removes items from active views while retaining their content for restore; archiving itself does not promise extra compression or storage savings. Browser quota and eviction still apply.
