@@ -52,9 +52,8 @@ export function shouldIgnorePath(path) {
 export function classifyFile(file, { now = Date.now() } = {}) {
   const name = normalized(file.name || "untitled");
   const path = normalized(file.path || file.webkitRelativePath || "");
-  const context = (path + " " + name).toLowerCase();
   const ext = extensionOf(file.name);
-  const rule = RULES.find(item => item.pattern.test(context));
+  const rule = RULES.find(item => item.pattern.test(name));
   let area, section, purpose, tags, confidence, reason;
 
   if (rule) {
@@ -119,6 +118,7 @@ export function buildOrganizationPlan(files, { now = Date.now() } = {}) {
     }
     usedTargets.add(targetPath.toLowerCase());
     return {
+      ...classification,
       sourcePath,
       targetPath,
       targetFolder,
@@ -126,7 +126,6 @@ export function buildOrganizationPlan(files, { now = Date.now() } = {}) {
       fileName,
       size: Number(file.size || 0),
       file: file.file || (file instanceof Blob ? file : null),
-      ...classification,
       action: sourcePath === targetPath ? "keep" : "move"
     };
   });
