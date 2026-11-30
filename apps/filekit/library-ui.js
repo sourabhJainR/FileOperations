@@ -269,10 +269,14 @@ function renderDetails(entry) {
 async function loadPreview(entry) {
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null;
-  const { blob } = await library.getBlob(entry.id);
   const preview = $("detailPreview");
   if (!preview) return;
   const ext = extension(entry.name).toLowerCase();
+  if (entry.size > 24 * 1024 * 1024) {
+    preview.innerHTML = '<span>Preview paused for large files</span>';
+    return;
+  }
+  const { blob } = await library.getBlob(entry.id);
   if (blob.type.startsWith("image/")) {
     previewUrl = URL.createObjectURL(blob);
     preview.innerHTML = '<img src="' + previewUrl + '" alt="">';
