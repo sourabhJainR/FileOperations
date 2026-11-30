@@ -13,16 +13,16 @@ const SHEET_EXTENSIONS = new Set(["xlsx", "xls", "ods", "numbers"]);
 const DOC_EXTENSIONS = new Set(["pdf", "doc", "docx", "odt", "rtf", "txt", "md", "ppt", "pptx", "odp"]);
 
 const RULES = [
-  { pattern: /\b(invoice|receipt|bill|payment|expense|reimbursement)\b/i, area: "Documents", section: "Finance / Invoices", purpose: "Invoice or receipt", tags: ["finance", "invoice"], reason: "The name contains a billing or payment term." },
-  { pattern: /\b(tax|itr|form.?16|gst|tds)\b/i, area: "Documents", section: "Finance / Tax", purpose: "Tax document", tags: ["finance", "tax"], reason: "The name contains a tax-related term." },
-  { pattern: /\b(bank|statement|account.?summary)\b/i, area: "Documents", section: "Finance / Statements", purpose: "Financial statement", tags: ["finance", "statement"], reason: "The name contains a financial-statement term." },
-  { pattern: /\b(contract|agreement|nda|lease|deed|legal)\b/i, area: "Documents", section: "Legal / Contracts", purpose: "Legal document", tags: ["legal", "contract"], reason: "The name contains a legal-document term." },
+  { pattern: /\b(invoice|receipt|bill|payment|expense|reimbursement)\b/i, area: "Documents", section: "Finance - Invoices", purpose: "Invoice or receipt", tags: ["finance", "invoice"], reason: "The name contains a billing or payment term." },
+  { pattern: /\b(tax|itr|form.?16|gst|tds)\b/i, area: "Documents", section: "Finance - Tax", purpose: "Tax document", tags: ["finance", "tax"], reason: "The name contains a tax-related term." },
+  { pattern: /\b(bank|statement|account.?summary)\b/i, area: "Documents", section: "Finance - Statements", purpose: "Financial statement", tags: ["finance", "statement"], reason: "The name contains a financial-statement term." },
+  { pattern: /\b(contract|agreement|nda|lease|deed|legal)\b/i, area: "Documents", section: "Legal - Contracts", purpose: "Legal document", tags: ["legal", "contract"], reason: "The name contains a legal-document term." },
   { pattern: /\b(resume|résumé|curriculum.?vitae|\bcv\b)\b/i, area: "Personal", section: "Career", purpose: "Resume or career document", tags: ["career", "resume"], reason: "The name looks like a career document." },
   { pattern: /\b(payslip|salary|pay.?slip|compensation)\b/i, area: "Personal", section: "Finance", purpose: "Salary document", tags: ["personal", "finance"], reason: "The name contains a salary-related term." },
   { pattern: /\b(proposal|roadmap|specification|architecture|design|project.?plan)\b/i, area: "Work", section: "Projects", purpose: "Project document", tags: ["work", "project"], reason: "The name contains a project or planning term." },
   { pattern: /\b(report|analysis|quarterly|annual|review|summary)\b/i, area: "Work", section: "Reports", purpose: "Report or analysis", tags: ["work", "report"], reason: "The name contains a reporting term." },
   { pattern: /\b(meeting|minutes|agenda|workshop|notes)\b/i, area: "Work", section: "Meetings", purpose: "Meeting notes", tags: ["work", "meeting"], reason: "The name contains a meeting-related term." },
-  { pattern: /\b(invoice|receipt|bill)\b/i, area: "Documents", section: "Finance / Invoices", purpose: "Invoice or receipt", tags: ["finance", "invoice"], reason: "The name contains a billing term." }
+  { pattern: /\b(invoice|receipt|bill)\b/i, area: "Documents", section: "Finance - Invoices", purpose: "Invoice or receipt", tags: ["finance", "invoice"], reason: "The name contains a billing term." }
 ];
 
 function extensionOf(name) {
@@ -229,7 +229,8 @@ export async function exportOrganizedZip(plan, JSZip, { onProgress = () => {} } 
   let completed = 0;
   for (const item of tasks) {
     if (!item.file) throw new FileKitError("ORGANIZER_FILE_MISSING", "A source file is missing from the folder selection.", { path: item.sourcePath });
-    zip.file(item.targetPath, item.file, { createFolders: true });
+    const bytes = await item.file.arrayBuffer();
+    zip.file(item.targetPath, bytes, { createFolders: true });
     completed++;
     onProgress({ completed, total: tasks.length, percent: tasks.length ? Math.round(completed * 100 / tasks.length) : 100, current: item.fileName });
   }
