@@ -114,6 +114,7 @@ kbd { font-size: 10px; color: #a2aab7; border: 1px solid #eaecf1; border-radius:
 .list-view .file-purpose { margin: 0; }
 .list-view .file-tags { margin: 0; min-height: 0; }
 .list-view .file-meta { border: 0; padding: 0; justify-content: flex-end; }
+.load-more-wrap { display:flex; justify-content:center; padding:18px; }
 .empty-state { display: none; text-align: center; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 48px 25px; margin-top: 10px; }
 .empty-state.visible { display: block; }
 .empty-state h3 { font-size: 17px; margin: 18px 0 7px; }

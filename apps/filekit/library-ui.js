@@ -10,6 +10,7 @@ let categoryFilter = "";
 let tagFilter = "";
 let selectedId = null;
 let gridMode = "grid";
+let visibleCount = 100;
 let currentPlan = [];
 let directoryHandle = null;
 let previewUrl = null;
@@ -112,7 +113,7 @@ function refreshSidebar() {
   ).join("") : '<span class="muted small">Tags appear as you add files.</span>';
   $("tagNav").querySelectorAll("[data-tag]").forEach(button => button.addEventListener("click", () => {
     tagFilter = tagFilter === button.dataset.tag ? "" : button.dataset.tag;
-    categoryFilter = "";
+    categoryFilter = ""; visibleCount = 100;
     render();
   }));
   document.querySelectorAll("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === view && !categoryFilter && !tagFilter));
@@ -156,7 +157,8 @@ function renderCards(entries) {
   $("fileGrid").classList.toggle("list-view", gridMode === "list");
   $("gridView").classList.toggle("selected", gridMode === "grid");
   $("listView").classList.toggle("selected", gridMode === "list");
-  $("fileGrid").innerHTML = entries.map(entry => {
+  const shown = entries.slice(0, visibleCount);
+  $("fileGrid").innerHTML = shown.map(entry => {
     const tags = (entry.tags || []).slice(0, 3).map(tag => '<span class="file-tag">#' + escapeHtml(tag) + "</span>").join("");
     const compression = entry.encoding === "gzip" ? '<span class="compression-note">' + Math.round((1 - entry.compressionRatio) * 100) + "% smaller</span>" : "";
     return '<article class="file-card ' + (selectedId === entry.id ? "selected" : "") + '" data-id="' + escapeHtml(entry.id) + '" tabindex="0" role="button" aria-label="Open details for ' + escapeHtml(entry.name) + '">' +
@@ -165,6 +167,8 @@ function renderCards(entries) {
       "<h3>" + escapeHtml(entry.name) + "</h3><div class=\"file-purpose\">" + escapeHtml(entry.purpose) + "</div>" +
       '<div class="file-tags">' + tags + "</div><div class=\"file-meta\"><span>" + formatBytes(entry.size) + "</span><span>" + escapeHtml(entry.category) + "</span>" + compression + "</div></article>";
   }).join("");
+  $("loadMoreWrap").hidden = entries.length <= shown.length;
+  $("loadMoreButton").textContent = "Show " + Math.min(100, entries.length - shown.length) + " more files";
   $("fileGrid").querySelectorAll(".file-card").forEach(card => {
     const open = () => openDetails(card.dataset.id);
     card.addEventListener("click", event => { if (!event.target.closest("[data-favorite]")) open(); });
@@ -185,7 +189,7 @@ function render() {
   const entries = getVisibleEntries();
   const title = view === "favorites" ? "Favorites" : view === "recent" ? "Recently touched" : view === "archives" ? "Your archives" : categoryFilter ? categoryFilter : tagFilter ? "#" + tagFilter : "Your files";
   $("resultsTitle").textContent = title;
-  $("resultsCount").textContent = entries.length ? entries.length + " file" + (entries.length === 1 ? "" : "s") : "No matching files";
+  $("resultsCount").textContent = entries.length ? Math.min(entries.length, visibleCount) + " of " + entries.length + " files" : "No matching files";
   $("pageTitle").textContent = view === "archives" ? "A quieter place for older files." : view === "favorites" ? "The files you return to." : view === "recent" ? "Pick up where you left off." : "Everything, in its place.";
   $("pageSubtitle").textContent = view === "archives" ? "Archived files remain searchable and can be restored whenever you need them." : "One calm home for the files you care about. Search by name, purpose or tag.";
   $("fileGrid").classList.toggle("hidden", !entries.length);
@@ -202,7 +206,7 @@ function render() {
   refreshStats();
 }
 async function reload() {
-  const result = await library.listEntries({ limit: 1000, sort: "recent" });
+  const result = await library.listEntries({ limit: 10000, sort: "recent" });
   allEntries = result.items;
   render();
 }
@@ -402,7 +406,7 @@ function renderArchiveReview(open = false) {
     '<div class="plan-row"><div><span class="plan-path">' + escapeHtml(entry.name) + '</span><span class="plan-folder">' + escapeHtml(entry.purpose) + '</span></div><span class="plan-arrow">·</span><div><span class="plan-path">' + escapeHtml(entry.category) + '</span><span class="plan-folder">Last opened ' + formatDate(entry.lastOpenedAt || entry.addedAt) + "</span></div><span class=\"confidence\"> " + formatBytes(entry.size) + "</span></div>"
   ).join("") + (archiveSelection.length > 40 ? '<div class="plan-row">Showing first 40 of ' + archiveSelection.length + " files.</div>" : "");
   $("archiveConfirmButton").disabled = archiveSelection.length === 0;
-  if (open) $("archiveDialog").showModal();
+  if (open) if (!$("archiveDialog").open) $("archiveDialog").showModal();
 }
 async function confirmArchive() {
   $("archiveConfirmButton").disabled = true;
@@ -429,21 +433,22 @@ function wireEvents() {
   $("archiveReviewButton").addEventListener("click", showArchiveReview);
   $("archiveAge").addEventListener("change", () => { archiveSelection = archiveCandidates(allEntries, { days: Number($("archiveAge").value) }); renderArchiveReview(); });
   $("archiveConfirmButton").addEventListener("click", confirmArchive);
-  $("searchInput").addEventListener("input", render);
+  $("searchInput").addEventListener("input", () => { visibleCount = 100; render(); });
   $("sortSelect").addEventListener("change", render);
   $("gridView").addEventListener("click", () => { gridMode = "grid"; render(); });
   $("listView").addEventListener("click", () => { gridMode = "list"; render(); });
-  $("clearSearch").addEventListener("click", () => { $("searchInput").value = ""; categoryFilter = ""; tagFilter = ""; render(); });
+  $("clearSearch").addEventListener("click", () => { $("searchInput").value = ""; categoryFilter = ""; tagFilter = ""; visibleCount = 100; render(); });
+  $("loadMoreButton").addEventListener("click", () => { visibleCount += 100; render(); });
   $("persistButton").addEventListener("click", async () => {
     const saved = await library.requestPersistentStorage();
     status(saved ? "The browser granted persistent storage for this site." : "Persistent storage was not granted. Export important files elsewhere as a backup.");
   });
   document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
-    view = button.dataset.view; categoryFilter = ""; tagFilter = ""; render();
+    view = button.dataset.view; categoryFilter = ""; tagFilter = ""; visibleCount = 100; render();
   }));
   document.querySelectorAll("[data-category]").forEach(button => button.addEventListener("click", () => {
     categoryFilter = categoryFilter === button.dataset.category ? "" : button.dataset.category;
-    view = "library"; tagFilter = ""; render();
+    view = "library"; tagFilter = ""; visibleCount = 100; render();
   }));
   const drop = $("dropZone");
   ["dragenter", "dragover"].forEach(name => drop.addEventListener(name, event => { event.preventDefault(); drop.classList.add("dragging"); }));
@@ -464,7 +469,7 @@ function wireEvents() {
     $("applyPlanButton").disabled = true;
     $("downloadPlanButton").classList.remove("hidden");
     $("organizerStatus").textContent = "This browser cannot write directly to the selected folder. Download an organized ZIP instead; your originals remain untouched.";
-    $("organizerDialog").showModal();
+    if (!$("organizerDialog").open) $("organizerDialog").showModal();
     event.target.value = "";
   });
 }

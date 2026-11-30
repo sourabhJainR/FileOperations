@@ -64,3 +64,38 @@ test("archive candidates exclude favorites, already archived and recently used f
   ];
   assert.deepEqual(archiveCandidates(entries, { days: 180, now }).map(item => item.id), ["old"]);
 });
+
+import { compressForStorage, decompressFromStorage } from "../library-store.js";
+import { exportOrganizedZip } from "../organizer.js";
+import JSZip from "jszip";
+
+test("text storage compression is reversible and only used when it saves enough space", async () => {
+  const text = "Quarterly planning and budget notes. ".repeat(500);
+  const file = Object.assign(new Blob([text], { type: "text/plain" }), { name: "notes.txt", lastModified: now });
+  const result = await compressForStorage(file);
+  if (typeof CompressionStream !== "undefined") {
+    assert.equal(result.encoding, "gzip");
+    assert.ok(result.storedSize < result.originalSize * 0.92);
+    const restored = await decompressFromStorage(result.blob, result.encoding);
+    assert.equal(await restored.text(), text);
+  } else {
+    assert.equal(result.encoding, "identity");
+  }
+});
+
+test("already-compressed image formats are not recompressed", async () => {
+  const file = Object.assign(new Blob([new Uint8Array(4096)], { type: "image/png" }), { name: "photo.png" });
+  const result = await compressForStorage(file);
+  assert.equal(result.encoding, "identity");
+  assert.equal(result.storedSize, file.size);
+});
+
+test("organized ZIP export preserves suggested folders and file bytes", async () => {
+  const source = Object.assign(new Blob(["invoice body"]), { name: "invoice.pdf", lastModified: now });
+  const [planItem] = buildOrganizationPlan([{ file: source, name: source.name, path: "Inbox/invoice.pdf", size: source.size, lastModified: now }], { now });
+  const zipBlob = await exportOrganizedZip([planItem], JSZip);
+  const zip = await JSZip.loadAsync(await zipBlob.arrayBuffer());
+  const item = zip.file(planItem.targetPath);
+  assert.ok(item);
+  assert.equal(await item.async("string"), "invoice body");
+});

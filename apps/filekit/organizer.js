@@ -146,7 +146,7 @@ async function scanEntries(directoryHandle, prefix, output, state, options) {
     }
     if (handle.kind !== "file") continue;
     const file = await handle.getFile();
-    output.push({ ...file, name: file.name || name, path: relative, sourceHandle: handle });
+    output.push({ file, name: file.name || name, path: relative, size: file.size, type: file.type, lastModified: file.lastModified, sourceHandle: handle });
     if (output.length > options.maxFiles) throw new FileKitError("ORGANIZER_FILE_LIMIT", "This folder contains more than " + options.maxFiles + " files. Narrow the folder and try again.", { maxFiles: options.maxFiles });
   }
 }
@@ -178,6 +178,7 @@ async function freeName(directoryHandle, wantedName) {
       await directoryHandle.getFileHandle(candidate);
     } catch (error) {
       if (error?.name === "NotFoundError") return candidate;
+      if (error?.name === "TypeMismatchError") continue;
       throw error;
     }
   }

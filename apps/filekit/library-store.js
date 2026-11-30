@@ -167,7 +167,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     };
     filtered.sort(comparators[sort] || comparators.recent);
     const start = Math.max(0, Number(offset) || 0);
-    const count = Math.min(1000, Math.max(1, Number(limit) || 500));
+    const count = Math.min(10000, Math.max(1, Number(limit) || 500));
     return { items: filtered.slice(start, start + count), total: filtered.length };
   }
 
@@ -227,7 +227,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
   }
 
   async function getStats() {
-    const { items } = await listEntries({ limit: 1000 });
+    const { items } = await listEntries({ limit: 10000 });
     const totalFiles = items.length;
     const storedBytes = items.reduce((sum, item) => sum + (item.storedSize || item.size), 0);
     const originalBytes = items.reduce((sum, item) => sum + item.size, 0);
