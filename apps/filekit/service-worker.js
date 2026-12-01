@@ -1,5 +1,5 @@
-const CACHE = "filekit-static-v2";
-const CORE = ["./", "./index.html", "./manifest.webmanifest", "./icons/filekit.svg"];
+const CACHE = "filekit-static-v3";
+const CORE = ["./", "./index.html", "./library.html", "./manifest.webmanifest", "./icons/filekit.svg"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("filekit-static-") && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {

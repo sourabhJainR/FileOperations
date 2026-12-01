@@ -34,6 +34,7 @@ jobs:
       - name: Verify built entry point and static app assets
         run: |
           test -s dist/index.html
+          test -s dist/library.html
           test -s dist/service-worker.js
           test -s dist/manifest.webmanifest
           test -s dist/icons/filekit.svg
