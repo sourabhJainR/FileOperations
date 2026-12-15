@@ -1,7 +1,7 @@
 import { FileKitError, safeOutputName } from "./core.js";
 
 const DATABASE_NAME = "filekit-library";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const TEXT_EXTENSIONS = new Set(["txt", "md", "csv", "json", "xml", "html", "htm", "css", "js", "ts", "yaml", "yml", "log", "svg"]);
 const MAX_AUTO_COMPRESS_BYTES = 32 * 1024 * 1024;
 
@@ -109,6 +109,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
           }
           if (!db.objectStoreNames.contains("blobs")) db.createObjectStore("blobs", { keyPath: "id" });
           if (!db.objectStoreNames.contains("collections")) db.createObjectStore("collections", { keyPath: "id" });
+          if (!db.objectStoreNames.contains("rules")) db.createObjectStore("rules", { keyPath: "id" });
         };
         request.onsuccess = () => {
           const db = request.result;
@@ -288,6 +289,26 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     return collection;
   }
 
+  async function saveRule(rule) {
+    const db = await database();
+    const tx = db.transaction("rules", "readwrite");
+    tx.objectStore("rules").put(rule);
+    await transactionDone(tx);
+    return rule;
+  }
+
+  async function listRules() {
+    const db = await database();
+    return requestValue(db.transaction("rules", "readonly").objectStore("rules").getAll());
+  }
+
+  async function deleteRule(id) {
+    const db = await database();
+    const tx = db.transaction("rules", "readwrite");
+    tx.objectStore("rules").delete(id);
+    await transactionDone(tx);
+  }
+
   async function listCollections() {
     const db = await database();
     return requestValue(db.transaction("collections", "readonly").objectStore("collections").getAll());
@@ -295,12 +316,13 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
 
   async function exportBackup() {
     const db = await database();
-    const [entries, blobs, collections] = await Promise.all([
+    const [entries, blobs, collections, rules] = await Promise.all([
       requestValue(db.transaction("entries", "readonly").objectStore("entries").getAll()),
       requestValue(db.transaction("blobs", "readonly").objectStore("blobs").getAll()),
-      listCollections()
+      listCollections(),
+      listRules()
     ]);
-    const payload = { format: "filekit-library-backup", version: 1, exportedAt: Date.now(), entries, collections, blobs: [] };
+    const payload = { format: "filekit-library-backup", version: 1, exportedAt: Date.now(), entries, collections, rules, blobs: [] };
     for (const record of blobs) {
       const bytes = new Uint8Array(await record.blob.arrayBuffer());
       let binary = ""; for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -312,7 +334,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
   async function importBackup(file) {
     if (!(file instanceof Blob) || file.size > 500 * 1024 * 1024) throw new FileKitError("BACKUP_LIMIT", "Backup must be smaller than 500 MiB.");
     let payload; try { payload = JSON.parse(await file.text()); } catch { throw new FileKitError("INVALID_BACKUP", "Backup file is not valid JSON."); }
-    if (payload?.format !== "filekit-library-backup" || !Array.isArray(payload.entries) || !Array.isArray(payload.blobs) || !Array.isArray(payload.collections)) throw new FileKitError("INVALID_BACKUP", "This is not a supported FileKit library backup.");
+    if (payload?.format !== "filekit-library-backup" || !Array.isArray(payload.entries) || !Array.isArray(payload.blobs) || !Array.isArray(payload.collections) || (payload.rules !== undefined && !Array.isArray(payload.rules))) throw new FileKitError("INVALID_BACKUP", "This is not a supported FileKit library backup.");
     if (payload.entries.length > 10000 || payload.blobs.length !== payload.entries.length) throw new FileKitError("INVALID_BACKUP", "Backup record counts are invalid.");
     const blobMap = new Map(payload.blobs.map(record => [record.id, record.base64]));
     if (blobMap.size !== payload.entries.length) throw new FileKitError("INVALID_BACKUP", "Backup contains duplicate or missing content IDs.");
@@ -341,8 +363,9 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       tx.objectStore("blobs").put({ id: item.entry.id, blob: item.blob });
     }
     for (const collection of payload.collections) if (collection.id && collection.name) tx.objectStore("collections").put(collection);
+    for (const rule of payload.rules || []) if (rule.id && rule.name) tx.objectStore("rules").put(rule);
     await transactionDone(tx);
-    return { imported: prepared.length, collections: payload.collections.length };
+    return { imported: prepared.length, collections: payload.collections.length, rules: (payload.rules || []).length };
   }
 
   async function inspectIntegrity() {
@@ -412,5 +435,5 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     return navigator.storage.persist();
   }
 
-  return { saveFile, listEntries, getEntry, getBlob, updateEntry, markOpened, deleteEntry, moveToTrash, restoreFromTrash, permanentlyDelete, listTrash, findDuplicates, createCollection, listCollections, exportBackup, importBackup, inspectIntegrity, cleanupOrphanBlobs, getStats, getStorageReport, requestPersistentStorage };
+  return { saveFile, listEntries, getEntry, getBlob, updateEntry, markOpened, deleteEntry, moveToTrash, restoreFromTrash, permanentlyDelete, listTrash, findDuplicates, createCollection, listCollections, saveRule, listRules, deleteRule, exportBackup, importBackup, inspectIntegrity, cleanupOrphanBlobs, getStats, getStorageReport, requestPersistentStorage };
 }
