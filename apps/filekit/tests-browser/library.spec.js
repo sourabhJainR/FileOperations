@@ -119,6 +119,6 @@ test("saved local automation rules classify future imports", async ({ page }) =>
   await expect(card).toBeVisible();
   await card.click();
   await expect(page.locator(".details-purpose")).toContainText("Invoice from rule");
-  await expect(page.locator(".eyebrow")).toContainText("WORK");
+  await expect(page.locator("#detailsPanel .eyebrow")).toHaveText("WORK");
   await expect(page.locator("#editTags")).toHaveValue(/finance/);
 });
