@@ -1,4 +1,9 @@
 import JSZip from "jszip";
+import * as pdfjs from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import * as XLSX from "xlsx";
+import * as mammoth from "mammoth";
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 import { createFileLibrary, archiveCandidates } from "./library-store.js";
 import { classifyFile, buildOrganizationPlan, scanDirectoryHandle, applyOrganizationPlan, exportOrganizedZip } from "./organizer.js";
 
@@ -18,6 +23,39 @@ let currentPlan = [];
 let directoryHandle = null;
 let previewUrl = null;
 let archiveSelection = [];
+
+
+async function extractSearchText(file) {
+  if (!file || file.size > 25 * 1024 * 1024) return "";
+  const name = file.name.toLowerCase();
+  try {
+    if (/\\.(txt|md|csv|json|xml|html?|css|js|ts|yaml|yml|log|svg|py|cs|java|rs|go|sql)$/i.test(name) || /^text\\//i.test(file.type || "")) {
+      return (await file.text()).slice(0, 500_000);
+    }
+    if (name.endsWith(".pdf")) {
+      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      try {
+        const chunks = [];
+        for (let pageNo = 1; pageNo <= Math.min(pdf.numPages, 100); pageNo++) {
+          const page = await pdf.getPage(pageNo);
+          const content = await page.getTextContent();
+          chunks.push(content.items.map(item => item.str || "").join(" "));
+          if (chunks.join(" ").length >= 500_000) break;
+        }
+        return chunks.join("\\n").slice(0, 500_000);
+      } finally { await pdf.destroy(); }
+    }
+    if (name.endsWith(".docx")) {
+      const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      return result.value.slice(0, 500_000);
+    }
+    if (/\\.(xlsx|xls|xlsm)$/i.test(name)) {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", sheets: true });
+      return workbook.SheetNames.slice(0, 10).map(sheet => XLSX.utils.sheet_to_csv(workbook.Sheets[sheet])).join("\\n").slice(0, 500_000);
+    }
+  } catch { return ""; }
+  return "";
+}
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -331,7 +369,8 @@ async function addFiles(files) {
       const path = file.webkitRelativePath || file.name;
       if (path.split("/").some(part => part.startsWith(".") || ["node_modules", ".git", "dist", "build"].includes(part.toLowerCase()))) continue;
       const suggested = classifyFile({ name: file.name, path, size: file.size, lastModified: file.lastModified });
-      const entry = await library.saveFile(file, { category: suggested.area, purpose: suggested.purpose, folder: suggested.targetFolder, sourcePath: path, tags: [...suggested.tags, "imported"] });
+      const searchText = await extractSearchText(file);
+      const entry = await library.saveFile(file, { category: suggested.area, purpose: suggested.purpose, folder: suggested.targetFolder, sourcePath: path, tags: [...suggested.tags, "imported"], searchText });
       saved += Math.max(0, file.size - entry.storedSize);
       added++;
     } catch {
