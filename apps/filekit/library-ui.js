@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { applyFileRules, normalizeFileRule } from "./rules.js";
 import * as pdfjs from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import * as XLSX from "xlsx";
@@ -13,6 +14,7 @@ let allEntries = [];
 let view = "library";
 let trashEntries = [];
 let collections = [];
+let automationRules = [];
 let collectionFilter = "";
 let categoryFilter = "";
 let tagFilter = "";
@@ -135,6 +137,8 @@ function refreshSidebar() {
   $("favoriteCount").textContent = active.filter(entry => entry.favorite).length;
   $("archiveCount").textContent = allEntries.filter(entry => entry.archived).length;
   $("trashCount").textContent = trashEntries.length;
+  $("ruleNav").innerHTML = automationRules.map(rule => `<div class="tag-chip">${escapeHtml(rule.name)} <button type="button" data-rule-delete="${escapeHtml(rule.id)}" aria-label="Delete rule">×</button></div>`).join("");
+  $("ruleNav").querySelectorAll("[data-rule-delete]").forEach(button => button.addEventListener("click", async event => { event.stopPropagation(); if (!confirm("Delete this automation rule?")) return; await library.deleteRule(button.dataset.ruleDelete); await reload(); status("Rule deleted."); }));
   $("collectionNav").innerHTML = collections.map(collection => `<button class="side-link" data-collection="${escapeHtml(collection.id)}">${escapeHtml(collection.name)}</button>`).join("");
   $("collectionNav").querySelectorAll("[data-collection]").forEach(button => button.addEventListener("click", () => { collectionFilter = button.dataset.collection; view = "library"; categoryFilter = ""; tagFilter = ""; render(); }));
   const categoryCounts = new Map();
@@ -252,7 +256,7 @@ function render() {
   refreshStats();
 }
 async function reload() {
-  const [result, trash, savedCollections] = await Promise.all([library.listEntries({ limit: 10000, sort: "recent" }), library.listTrash({ limit: 10000 }), library.listCollections()]);
+  const [result, trash, savedCollections, savedRules] = await Promise.all([library.listEntries({ limit: 10000, sort: "recent" }), library.listTrash({ limit: 10000 }), library.listCollections(), library.listRules()]);
   allEntries = result.items;
   trashEntries = trash.items;
   collections = savedCollections;
@@ -370,7 +374,8 @@ async function addFiles(files) {
       if (path.split("/").some(part => part.startsWith(".") || ["node_modules", ".git", "dist", "build"].includes(part.toLowerCase()))) continue;
       const suggested = classifyFile({ name: file.name, path, size: file.size, lastModified: file.lastModified });
       const searchText = await extractSearchText(file);
-      const entry = await library.saveFile(file, { category: suggested.area, purpose: suggested.purpose, folder: suggested.targetFolder, sourcePath: path, tags: [...suggested.tags, "imported"], searchText });
+      const ruled = applyFileRules(file, { category: suggested.area, purpose: suggested.purpose, folder: suggested.targetFolder, tags: [...suggested.tags, "imported"] }, automationRules);
+      const entry = await library.saveFile(file, { ...ruled.metadata, sourcePath: path, searchText });
       saved += Math.max(0, file.size - entry.storedSize);
       added++;
     } catch {
@@ -480,6 +485,7 @@ async function confirmArchive() {
 }
 function wireEvents() {
   $("addButton").addEventListener("click", () => $("filePicker").click());
+  $("createRuleButton").addEventListener("click", async () => { const name = prompt("Rule name"); if (!name) return; const extension = prompt("Match file extension (for example pdf, xlsx)"); const nameContains = prompt("Optional filename text to match", "") || ""; const category = prompt("Set category (optional)", "") || ""; const purpose = prompt("Set purpose (optional)", "") || ""; const tags = (prompt("Add tags separated by commas (optional)", "") || "").split(",").map(value => value.trim()).filter(Boolean); try { const rule = normalizeFileRule({ id: crypto.randomUUID(), name, match: { extension, nameContains }, set: { category, purpose, tags } }); await library.saveRule(rule); await reload(); status("Rule saved. It will apply to future imports."); } catch (error) { status(error.message, true); } });
   $("integrityButton").addEventListener("click", async () => { try { status("Checking local library records..."); const report = await library.inspectIntegrity(); if (report.missingBlobs.length) { status("Storage warning: " + report.missingBlobs.length + " file record(s) have missing content. Export diagnostics and restore from backup if available.", true); return; } if (report.orphanBlobs.length) { if (confirm("Found " + report.orphanBlobs.length + " orphaned content record(s). Remove only these records?")) { await library.cleanupOrphanBlobs(); status("Removed orphaned content records. All file entries were preserved."); } else status("Found " + report.orphanBlobs.length + " orphaned content records. No changes made."); return; } status("Library integrity check passed for " + report.totalEntries + " file(s)."); } catch (error) { status(error.message, true); } });
   $("backupExportButton").addEventListener("click", async () => { try { status("Preparing local library backup..."); const blob = await library.exportBackup(); downloadBlob(blob, "filekit-library-backup.json"); status("Backup exported. Store it somewhere safe."); } catch (error) { status(error.message, true); } });
   $("backupImportButton").addEventListener("click", () => $("backupPicker").click());
