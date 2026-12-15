@@ -93,4 +93,13 @@ test("library supports content search, collections, duplicate review, Trash and 
   await page.locator("#backupExportButton").click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("filekit-library-backup.json");
+  const stream = await download.createReadStream();
+  const chunks = []; for await (const chunk of stream) chunks.push(chunk);
+  const backup = Buffer.concat(chunks);
+  await page.locator("#backupPicker").setInputFiles({ name: "filekit-library-backup.json", mimeType: "application/json", buffer: backup });
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#backupImportButton").click();
+  await expect(page.locator("#statusMessage")).toContainText("Restored");
+  await page.locator("#integrityButton").click();
+  await expect(page.locator("#statusMessage")).toContainText("integrity check passed");
 });
