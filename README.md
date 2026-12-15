@@ -22,6 +22,7 @@ Use **Install FileKit** in the app header when the browser offers installation. 
 | Documents | DOCX text extraction | Not a full DOCX-to-PDF or DOCX-to-ODT layout-preserving converter |
 | Archives | ZIP creation and extraction foundations | Do not process untrusted archives until path traversal, entry-count and expanded-size limits are enforced in the UI flow |
 | General | File information, drag/drop, local processing | Batch progress, cancellation and all resource limits are not yet integrated into every legacy operation |
+| Encoding | Base64 to file and file to Base64, including MIME-aware Data URLs | 64 MiB per-operation limit; large payloads should use a dedicated streaming workflow |
 
 See [FileKit implementation notes](apps/filekit/README.md) for build, privacy and fidelity details.
 
