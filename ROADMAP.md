@@ -98,6 +98,15 @@ Acceptance: desktop and sync remain optional; local-only use remains fully suppo
 6. Add local intelligence as optional modules.
 7. Add automation, desktop and optional encrypted sync.
 
+## GitHub implementation tracking
+
+- [#10 Safety budgets and validation](https://github.com/sourabhJainR/FileOperations/issues/10)
+- [#11 Library search, collections, trash and backup/restore](https://github.com/sourabhJainR/FileOperations/issues/11)
+- [#12 Duplicate detection, versions and storage intelligence](https://github.com/sourabhJainR/FileOperations/issues/12)
+- [#13 Batch workbench](https://github.com/sourabhJainR/FileOperations/issues/13)
+- [#14 Processing parity](https://github.com/sourabhJainR/FileOperations/issues/14)
+- [#15 Optional local intelligence and automation](https://github.com/sourabhJainR/FileOperations/issues/15)
+
 ## Definition of done for every feature
 
 - Unit tests for normal, malformed, boundary and oversized inputs.
