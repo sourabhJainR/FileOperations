@@ -106,3 +106,19 @@ test("library supports content search, collections, duplicate review, Trash and 
   await page.locator("#integrityButton").click();
   await expect(page.locator("#statusMessage")).toContainText("integrity check passed");
 });
+
+
+test("saved local automation rules classify future imports", async ({ page }) => {
+  await page.goto("/library.html");
+  const answers = ["Invoice text files", "txt", "invoice", "Work", "Invoice from rule", "finance, reviewed"];
+  page.on("dialog", dialog => dialog.accept(answers.shift() ?? ""));
+  await page.locator("#createRuleButton").click();
+  await expect(page.locator("#ruleNav")).toContainText("Invoice text files");
+  await page.locator("#filePicker").setInputFiles({ name: "invoice-report.txt", mimeType: "text/plain", buffer: Buffer.from("Supplier invoice for April") });
+  const card = page.locator(".file-card").filter({ has: page.getByRole("heading", { name: "invoice-report.txt" }) });
+  await expect(card).toBeVisible();
+  await card.click();
+  await expect(page.locator(".details-purpose")).toContainText("Invoice from rule");
+  await expect(page.locator(".eyebrow")).toContainText("WORK");
+  await expect(page.locator(".file-tags")).toContainText("finance");
+});
