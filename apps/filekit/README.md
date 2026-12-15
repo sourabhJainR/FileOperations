@@ -20,6 +20,10 @@ npm run test:browser
 npm run serve
 ```
 
+## Base64 conversion
+
+FileKit can encode any browser-readable file as Base64 or decode raw Base64 and MIME-aware Data URLs into a downloadable file. Encoding can include a Data URL prefix; decoding accepts whitespace and unpadded Base64, validates input, preserves binary bytes and uses an explicit or detected MIME type. Output filenames are checked to prevent path separators and control characters. The current per-operation size limit is 64 MiB to bound browser memory use. Conversion runs locally and does not upload file contents.
+
 ## Processing foundations
 
 - Bounded batch runner, progress callbacks, cancellation signals and per-file error isolation.
