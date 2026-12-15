@@ -367,10 +367,35 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     return { totalFiles, storedBytes, originalBytes, archivedCount, favoriteCount, savedBytes: Math.max(0, originalBytes - storedBytes) };
   }
 
+  async function getStorageReport() {
+    const { items } = await listEntries({ limit: 10000 });
+    const byType = new Map();
+    for (const entry of items) {
+      const type = extensionOf(entry.name) || "unknown";
+      const current = byType.get(type) || { type, count: 0, bytes: 0 };
+      current.count++; current.bytes += entry.storedSize || entry.size || 0; byType.set(type, current);
+    }
+    const duplicates = await findDuplicates();
+    const estimate = await globalThis.navigator?.storage?.estimate?.().catch?.(() => null);
+    return {
+      files: items.length,
+      storedBytes: items.reduce((sum, entry) => sum + (entry.storedSize || entry.size || 0), 0),
+      originalBytes: items.reduce((sum, entry) => sum + (entry.size || 0), 0),
+      compressionSavings: items.reduce((sum, entry) => sum + Math.max(0, (entry.size || 0) - (entry.storedSize || entry.size || 0)), 0),
+      duplicateGroups: duplicates.length,
+      duplicateBytes: duplicates.reduce((sum, group) => sum + group.reclaimableBytes, 0),
+      largest: [...items].sort((a, b) => b.size - a.size).slice(0, 10),
+      oldest: [...items].sort((a, b) => (a.lastOpenedAt || a.addedAt || 0) - (b.lastOpenedAt || b.addedAt || 0)).slice(0, 10),
+      byType: [...byType.values()].sort((a, b) => b.bytes - a.bytes),
+      quota: estimate?.quota || null,
+      usage: estimate?.usage || null
+    };
+  }
+
   async function requestPersistentStorage() {
     if (!globalThis.navigator?.storage?.persist) return false;
     return navigator.storage.persist();
   }
 
-  return { saveFile, listEntries, getEntry, getBlob, updateEntry, markOpened, deleteEntry, moveToTrash, restoreFromTrash, permanentlyDelete, listTrash, findDuplicates, createCollection, listCollections, exportBackup, importBackup, inspectIntegrity, cleanupOrphanBlobs, getStats, requestPersistentStorage };
+  return { saveFile, listEntries, getEntry, getBlob, updateEntry, markOpened, deleteEntry, moveToTrash, restoreFromTrash, permanentlyDelete, listTrash, findDuplicates, createCollection, listCollections, exportBackup, importBackup, inspectIntegrity, cleanupOrphanBlobs, getStats, getStorageReport, requestPersistentStorage };
 }
