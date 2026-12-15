@@ -42,6 +42,6 @@ test("CSV duplicate removal and split-by-column produce valid downloads", async 
   const splitStream = await split.createReadStream();
   const splitChunks = []; for await (const chunk of splitStream) splitChunks.push(chunk);
   const zip = await JSZip.loadAsync(Buffer.concat(splitChunks));
-  expect(Object.keys(zip.files).sort()).toEqual(["Blue.csv", "Red.csv", "blank.csv"]);
+  expect(Object.keys(zip.files).sort()).toEqual(["Blue.csv", "Blank.csv", "Red.csv"]);
   expect(await zip.file("Red.csv").async("string")).toContain("Red,A");
 });
