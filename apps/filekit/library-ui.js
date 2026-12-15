@@ -29,7 +29,7 @@ async function extractSearchText(file) {
   if (!file || file.size > 25 * 1024 * 1024) return "";
   const name = file.name.toLowerCase();
   try {
-    if (/\\.(txt|md|csv|json|xml|html?|css|js|ts|yaml|yml|log|svg|py|cs|java|rs|go|sql)$/i.test(name) || /^text\\//i.test(file.type || "")) {
+    if (/\.(txt|md|csv|json|xml|html?|css|js|ts|yaml|yml|log|svg|py|cs|java|rs|go|sql)$/i.test(name) || /^text\//i.test(file.type || "")) {
       return (await file.text()).slice(0, 500_000);
     }
     if (name.endsWith(".pdf")) {
@@ -42,16 +42,16 @@ async function extractSearchText(file) {
           chunks.push(content.items.map(item => item.str || "").join(" "));
           if (chunks.join(" ").length >= 500_000) break;
         }
-        return chunks.join("\\n").slice(0, 500_000);
+        return chunks.join("\n").slice(0, 500_000);
       } finally { await pdf.destroy(); }
     }
     if (name.endsWith(".docx")) {
       const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
       return result.value.slice(0, 500_000);
     }
-    if (/\\.(xlsx|xls|xlsm)$/i.test(name)) {
-      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", sheets: true });
-      return workbook.SheetNames.slice(0, 10).map(sheet => XLSX.utils.sheet_to_csv(workbook.Sheets[sheet])).join("\\n").slice(0, 500_000);
+    if (/\.(xlsx|xls|xlsm)$/i.test(name)) {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      return workbook.SheetNames.slice(0, 10).map(sheet => XLSX.utils.sheet_to_csv(workbook.Sheets[sheet])).join("\n").slice(0, 500_000);
     }
   } catch { return ""; }
   return "";
