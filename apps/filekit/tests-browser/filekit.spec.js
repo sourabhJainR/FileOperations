@@ -20,3 +20,28 @@ test("nested ZIP image files can be extracted and converted in one workflow",asy
 
 test("PDF pages export to PNG files inside a ZIP",async({page})=>{const pdf=await PDFDocument.create();pdf.addPage().drawText("Page one");pdf.addPage().drawText("Page two");const bytes=Buffer.from(await pdf.save());await page.goto("/");await page.getByLabel("Operation",{exact:true}).selectOption("pdf-to-images");await page.locator("#fk-files").setInputFiles({name:"pages.pdf",mimeType:"application/pdf",buffer:bytes});const downloadPromise=page.waitForEvent("download");await page.getByRole("button",{name:"Process advanced task"}).click();const download=await downloadPromise;const zip=await JSZip.loadAsync(await readFile(await download.path()));expect(Object.keys(zip.files).filter(name=>!zip.files[name].dir)).toHaveLength(2);});
 test("mixed images and text documents retain selection order in one PDF",async({page})=>{const png=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=30;c.height=30;c.getContext("2d").fillRect(0,0,30,30);return c.toDataURL("image/png").split(",")[1];});await page.goto("/");await page.getByLabel("Operation",{exact:true}).selectOption("files-to-pdf");await page.locator("#fk-files").setInputFiles([{name:"first.txt",mimeType:"text/plain",buffer:Buffer.from("first")},{name:"second.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")}]);const downloadPromise=page.waitForEvent("download");await page.getByRole("button",{name:"Process advanced task"}).click();const download=await downloadPromise;const result=await PDFDocument.load(await readFile(await download.path()));expect(result.getPageCount()).toBe(2);});
+
+test("CSV duplicate removal and split-by-column produce valid downloads", async ({ page }) => {
+  const csv = "team,name\\nRed,A\\nBlue,B\\nRed,A\\n,Unknown\\n";
+  await page.goto("/");
+  await page.getByLabel("Operation", { exact: true }).selectOption("csv-dedupe");
+  await page.locator("#fk-files").setInputFiles({ name: "people.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  const dedupePromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Process advanced task" }).click();
+  const dedupe = await dedupePromise;
+  const dedupeStream = await dedupe.createReadStream();
+  const dedupeChunks = []; for await (const chunk of dedupeStream) dedupeChunks.push(chunk);
+  const cleaned = Buffer.concat(dedupeChunks).toString("utf8");
+  expect(cleaned.match(/Red,A/g)).toHaveLength(1);
+
+  await page.getByLabel("Operation", { exact: true }).selectOption("csv-split");
+  await page.locator("#fk-value").fill("team");
+  const splitPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Process advanced task" }).click();
+  const split = await splitPromise;
+  const splitStream = await split.createReadStream();
+  const splitChunks = []; for await (const chunk of splitStream) splitChunks.push(chunk);
+  const zip = await JSZip.loadAsync(Buffer.concat(splitChunks));
+  expect(Object.keys(zip.files).sort()).toEqual(["Blue.csv", "Red.csv", "blank.csv"]);
+  expect(await zip.file("Red.csv").async("string")).toContain("Red,A");
+});
