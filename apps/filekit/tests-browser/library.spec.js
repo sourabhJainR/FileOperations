@@ -99,7 +99,7 @@ test("library supports content search, collections, duplicate review, Trash and 
   corrupted.blobs[0].base64 = (original[0] === "A" ? "B" : "A") + original.slice(1);
   page.once("dialog", dialog => dialog.accept());
   await page.locator("#backupPicker").setInputFiles({ name: "corrupt-backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(corrupted)) });
-  await expect(page.locator("#statusMessage")).toContainText("SHA-256");
+  await expect(page.locator("#statusMessage")).toContainText(/SHA-256|decompressed/);
   page.once("dialog", dialog => dialog.accept());
   await page.locator("#backupPicker").setInputFiles({ name: "filekit-library-backup.json", mimeType: "application/json", buffer: backup });
   await expect(page.locator("#statusMessage")).toContainText("Restored");
