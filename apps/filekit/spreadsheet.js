@@ -46,3 +46,32 @@ export function combineWorkbooks(sources,XLSX,{maxSheets=1000}={}){
  if(!count)throw new FileKitError("EMPTY_WORKBOOK","No worksheets were found in the selected files.");
  return XLSX.write(combined,{type:"array",bookType:"xlsx",cellDates:true});
 }
+
+/** Remove repeated data rows while preserving first occurrence and source order. */
+export function removeDuplicateRows(rows) {
+  if (!Array.isArray(rows)) throw new FileKitError("INVALID_ROWS", "Spreadsheet rows must be an array.");
+  const seen = new Set();
+  const output = [];
+  let removed = 0;
+  for (const row of rows) {
+    const key = JSON.stringify(row, (_key, value) => value instanceof Date ? value.toISOString() : value);
+    if (seen.has(key)) { removed++; continue; }
+    seen.add(key); output.push(row);
+  }
+  return { rows: output, removed };
+}
+
+/** Split row arrays by a header name or zero-based column index. */
+export function splitRowsByColumn(rows, column) {
+  if (!Array.isArray(rows) || rows.length < 2) throw new FileKitError("INSUFFICIENT_ROWS", "A header and at least one data row are required.");
+  const headers = rows[0].map(value => String(value ?? ""));
+  const index = Number.isInteger(column) ? column : headers.findIndex(header => header.trim().toLowerCase() === String(column).trim().toLowerCase());
+  if (index < 0 || index >= headers.length) throw new FileKitError("COLUMN_NOT_FOUND", "The requested split column was not found.", { column, headers });
+  const groups = new Map();
+  for (const row of rows.slice(1)) {
+    const key = String(row[index] ?? "").trim() || "Blank";
+    const group = groups.get(key) || [rows[0]];
+    group.push(row); groups.set(key, group);
+  }
+  return [...groups.entries()].map(([value, groupedRows]) => ({ value, rows: groupedRows }));
+}
