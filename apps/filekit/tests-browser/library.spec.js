@@ -97,13 +97,11 @@ test("library supports content search, collections, duplicate review, Trash and 
   const corrupted = JSON.parse(backup.toString("utf8"));
   const original = corrupted.blobs[0].base64;
   corrupted.blobs[0].base64 = (original[0] === "A" ? "B" : "A") + original.slice(1);
+  page.once("dialog", dialog => dialog.accept());
   await page.locator("#backupPicker").setInputFiles({ name: "corrupt-backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(corrupted)) });
-  page.once("dialog", dialog => dialog.accept());
-  await page.locator("#backupImportButton").click();
   await expect(page.locator("#statusMessage")).toContainText("SHA-256");
-  await page.locator("#backupPicker").setInputFiles({ name: "filekit-library-backup.json", mimeType: "application/json", buffer: backup });
   page.once("dialog", dialog => dialog.accept());
-  await page.locator("#backupImportButton").click();
+  await page.locator("#backupPicker").setInputFiles({ name: "filekit-library-backup.json", mimeType: "application/json", buffer: backup });
   await expect(page.locator("#statusMessage")).toContainText("Restored");
   await page.locator("#integrityButton").click();
   await expect(page.locator("#statusMessage")).toContainText("integrity check passed");
