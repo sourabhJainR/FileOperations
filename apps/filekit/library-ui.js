@@ -246,6 +246,7 @@ function renderDetails(entry) {
     '<div class="detail-field"><label for="editCategory">Category</label><select id="editCategory">' + ["Documents", "Work", "Personal", "Media", "Data", "Development", "Archives", "Review", "General"].map(value => '<option ' + (value === entry.category ? "selected" : "") + ">" + value + "</option>").join("") + "</select></div>" +
     '<div class="detail-field"><label for="editFolder">Folder label</label><input id="editFolder" value="' + escapeHtml(entry.folder) + '"></div>' +
     '<div class="detail-field"><label for="editTags">Tags (comma separated)</label><input id="editTags" value="' + escapeHtml((entry.tags || []).join(", ")) + '"></div>' +
+    '<div class="detail-field"><label for="editCollections">Collections</label><select id="editCollections" multiple size="3">' + collections.map(collection => '<option value="' + escapeHtml(collection.id) + '" ' + ((entry.collectionIds || []).includes(collection.id) ? "selected" : "") + '>' + escapeHtml(collection.name) + '</option>').join("") + "</select></div>" +
     '<button class="button quiet" id="saveLabels" type="button">Save labels</button></div>' +
     '<div class="detail-section"><div class="detail-label">LOCATION</div><div class="detail-value">' + escapeHtml(entry.sourcePath || entry.folder || "FileKit Library") + "</div></div>" +
     '<div class="detail-actions"><button class="button quiet" id="archiveDetail" type="button">' + (entry.archived ? "Restore to library" : "Archive file") + "</button><button class=\"button quiet\" id=\"removeDetail\" type=\"button\">Remove from library</button></div></div>";
@@ -268,7 +269,8 @@ function renderDetails(entry) {
   });
   $("saveLabels").addEventListener("click", async () => {
     const tags = $("editTags").value.split(",").map(tag => tag.trim()).filter(Boolean);
-    await library.updateEntry(entry.id, { purpose: $("editPurpose").value.trim() || "Unclassified", category: $("editCategory").value, folder: $("editFolder").value.trim() || "General", tags });
+    const collectionIds = [...$("editCollections").selectedOptions].map(option => option.value);
+    await library.updateEntry(entry.id, { purpose: $("editPurpose").value.trim() || "Unclassified", category: $("editCategory").value, folder: $("editFolder").value.trim() || "General", tags, collectionIds });
     await reload();
     renderDetails(allEntries.find(item => item.id === entry.id));
     status("Labels saved.");
