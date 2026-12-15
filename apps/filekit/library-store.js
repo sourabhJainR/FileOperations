@@ -330,6 +330,33 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     return { imported: payload.entries.length, collections: payload.collections.length };
   }
 
+  async function inspectIntegrity() {
+    const db = await database();
+    const [entries, blobs] = await Promise.all([
+      requestValue(db.transaction("entries", "readonly").objectStore("entries").getAll()),
+      requestValue(db.transaction("blobs", "readonly").objectStore("blobs").getAll())
+    ]);
+    const entryIds = new Set(entries.map(entry => entry.id));
+    const blobIds = new Set(blobs.map(record => record.id));
+    return {
+      missingBlobs: entries.filter(entry => !blobIds.has(entry.id)).map(entry => ({ id: entry.id, name: entry.name })),
+      orphanBlobs: blobs.filter(record => !entryIds.has(record.id)).map(record => record.id),
+      invalidEntries: entries.filter(entry => !entry.id || !entry.name || !Number.isFinite(entry.size) || entry.size < 0).map(entry => entry.id || null),
+      totalEntries: entries.length,
+      totalBlobs: blobs.length
+    };
+  }
+
+  async function cleanupOrphanBlobs() {
+    const report = await inspectIntegrity();
+    if (!report.orphanBlobs.length) return report;
+    const db = await database();
+    const tx = db.transaction("blobs", "readwrite");
+    for (const id of report.orphanBlobs) tx.objectStore("blobs").delete(id);
+    await transactionDone(tx);
+    return { ...report, removedOrphanBlobs: report.orphanBlobs.length };
+  }
+
   async function getStats() {
     const { items } = await listEntries({ limit: 10000 });
     const totalFiles = items.length;
@@ -345,5 +372,5 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     return navigator.storage.persist();
   }
 
-  return { saveFile, listEntries, getEntry, getBlob, updateEntry, markOpened, deleteEntry, moveToTrash, restoreFromTrash, permanentlyDelete, listTrash, findDuplicates, createCollection, listCollections, exportBackup, importBackup, getStats, requestPersistentStorage };
+  return { saveFile, listEntries, getEntry, getBlob, updateEntry, markOpened, deleteEntry, moveToTrash, restoreFromTrash, permanentlyDelete, listTrash, findDuplicates, createCollection, listCollections, exportBackup, importBackup, inspectIntegrity, cleanupOrphanBlobs, getStats, requestPersistentStorage };
 }
