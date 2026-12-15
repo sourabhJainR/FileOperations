@@ -260,6 +260,7 @@ async function reload() {
   allEntries = result.items;
   trashEntries = trash.items;
   collections = savedCollections;
+  automationRules = savedRules;
   render();
 }
 function typeLabel(entry) {
