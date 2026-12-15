@@ -8,6 +8,8 @@
 import * as PDFLibModule from "pdf-lib";
 import { encodeFileToBase64, decodeBase64ToBlob, safeDownloadName } from "./base64.js";
 window.FileKitBase64 = { encodeFileToBase64, decodeBase64ToBlob, safeDownloadName };
+import { validateFiles, DEFAULT_LIMITS } from "./core.js";
+window.FileKitSafety = { validateFiles, DEFAULT_LIMITS };
 import * as pdfjs from "pdfjs-dist";
 import * as XLSXModule from "xlsx";
 import JSZipModule from "jszip";
@@ -67,6 +69,8 @@ function download(blob,name){let a=document.createElement('a');a.href=URL.create
 function read(f){return f.arrayBuffer()}function ranges(s,n){let out=[];for(const p of s.split(',')){const a=p.trim().split('-').map(Number);if(a.length===1&&a[0]>=1&&a[0]<=n)out.push(a[0]-1);else if(a.length===2&&a[0]>=1&&a[1]>=a[0]&&a[1]<=n)for(let x=a[0];x<=a[1];x++)out.push(x-1);else throw Error('Invalid page range: '+p)}return [...new Set(out)]}
 async function pdf(f){return PDFLib.PDFDocument.load(await read(f))}
 async function run(){ $('status').textContent='Processing…';$('preview').innerHTML='';try{
+if(files.length && tool!=='base64') window.FileKitSafety.validateFiles(files);
+if(tool==='base64' && $('b64mode')?.value==='file') window.FileKitSafety.validateFiles(files);
 if(tool==='pdfmerge'){if(files.length<2)throw Error('Select at least two PDF files.');let out=await PDFLib.PDFDocument.create();for(const f of files){const d=await pdf(f),pages=await out.copyPages(d,d.getPageIndices());pages.forEach(p=>out.addPage(p))}download(new Blob([await out.save()],{type:'application/pdf'}),'merged.pdf')}
 else if(tool==='pdfsplit'){if(files.length!==1)throw Error('Select one PDF.');let d=await pdf(files[0]),out=await PDFLib.PDFDocument.create(),ix=ranges($('ranges').value,d.getPageCount());const p=await out.copyPages(d,ix);p.forEach(x=>out.addPage(x));download(new Blob([await out.save()],{type:'application/pdf'}),'extracted-pages.pdf')}
 else if(tool==='pdfrotate'){if(files.length!==1)throw Error('Select one PDF.');let d=await pdf(files[0]);d.getPages().forEach(p=>p.setRotation(PDFLib.degrees(p.getRotation().angle+(+ $('degrees').value))));download(new Blob([await d.save()],{type:'application/pdf'}),'rotated.pdf')}
