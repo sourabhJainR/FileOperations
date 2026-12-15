@@ -56,9 +56,7 @@ test("library labels can be edited and an item can be archived and restored", as
 test("library supports content search, collections, duplicate review, Trash and backup export", async ({ page }) => {
   await page.goto("/library.html");
   const body = "searchable private marker for filekit regression ".repeat(40);
-  for (const name of ["alpha-notes.txt", "alpha-copy.txt"]) {
-    await page.locator("#filePicker").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(body) });
-  }
+  await page.locator("#filePicker").setInputFiles(["alpha-notes.txt", "alpha-copy.txt"].map(name => ({ name, mimeType: "text/plain", buffer: Buffer.from(body) })));
   await page.locator("#searchInput").fill("private marker");
   await expect(page.locator(".file-card")).toHaveCount(2);
   await page.locator("#clearSearch").click();
