@@ -1,7 +1,7 @@
 import { FileKitError, safeOutputName } from "./core.js";
 
 const DATABASE_NAME = "filekit-library";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const TEXT_EXTENSIONS = new Set(["txt", "md", "csv", "json", "xml", "html", "htm", "css", "js", "ts", "yaml", "yml", "log", "svg"]);
 const MAX_AUTO_COMPRESS_BYTES = 32 * 1024 * 1024;
 
@@ -77,6 +77,19 @@ export function archiveCandidates(entries, { days = 180, now = Date.now() } = {}
   }).sort((a, b) => Number(a.lastOpenedAt || a.addedAt || 0) - Number(b.lastOpenedAt || b.addedAt || 0));
 }
 
+
+async function contentFingerprint(blob) {
+  if (!globalThis.crypto?.subtle || blob.size > 100 * 1024 * 1024) return null;
+  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("");
+}
+async function searchableText(file) {
+  if (file.size > 2 * 1024 * 1024) return "";
+  const ext = extensionOf(file.name);
+  if (!TEXT_EXTENSIONS.has(ext) && !/^text\//i.test(file.type || "")) return "";
+  try { return (await file.text()).replace(/\0/g, " ").slice(0, 500_000).toLowerCase(); } catch { return ""; }
+}
+
 export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
   if (!indexedDB) throw new FileKitError("INDEXEDDB_UNAVAILABLE", "This browser does not support persistent local library storage.");
   let databasePromise;
@@ -95,6 +108,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
             entries.createIndex("by_favorite", "favorite");
           }
           if (!db.objectStoreNames.contains("blobs")) db.createObjectStore("blobs", { keyPath: "id" });
+          if (!db.objectStoreNames.contains("collections")) db.createObjectStore("collections", { keyPath: "id" });
         };
         request.onsuccess = () => {
           const db = request.result;
@@ -113,6 +127,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       throw new FileKitError("INVALID_LIBRARY_FILE", "Choose a valid file to add to the library.");
     }
     const compressed = await compressForStorage(file);
+    const [contentHash, searchText] = await Promise.all([contentFingerprint(file), searchableText(file)]);
     const id = makeId();
     const timestamp = Date.now();
     const entry = {
@@ -129,6 +144,10 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       folder: String(details.folder || "General"),
       sourcePath: String(details.sourcePath || ""),
       tags: normalizedTags(details.tags),
+      contentHash,
+      searchText,
+      collectionIds: Array.isArray(details.collectionIds) ? [...new Set(details.collectionIds.map(String))] : [],
+      deletedAt: null,
       favorite: false,
       archived: false,
       addedAt: timestamp,
@@ -144,11 +163,14 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     return entry;
   }
 
-  async function listEntries({ query = "", category = "", tag = "", favorite, archived, sort = "recent", limit = 500, offset = 0 } = {}) {
+  async function listEntries({ query = "", category = "", tag = "", favorite, archived, sort = "recent", limit = 500, offset = 0, includeTrash = false } = {}) {
     const db = await database();
     const entries = await requestValue(db.transaction("entries", "readonly").objectStore("entries").getAll());
     const needle = String(query).trim().toLowerCase();
     const filtered = entries.filter(entry => {
+      if (entry.deletedAt && !includeTrash) return false;
+      if (includeTrash === false && entry.deletedAt) return false;
+      if (includeTrash === true && !entry.deletedAt) return false;
       if (category && entry.category !== category) return false;
       if (tag && !(entry.tags || []).includes(tag)) return false;
       if (favorite !== undefined && entry.favorite !== favorite) return false;
@@ -196,9 +218,9 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       tx.abort();
       throw new FileKitError("LIBRARY_ENTRY_MISSING", "This file is no longer in the library.", { id });
     }
-    const allowed = ["name", "category", "purpose", "folder", "tags", "favorite", "archived"];
+    const allowed = ["name", "category", "purpose", "folder", "tags", "favorite", "archived", "collectionIds"];
     const patch = {};
-    for (const key of allowed) if (Object.hasOwn(changes, key)) patch[key] = key === "tags" ? normalizedTags(changes[key]) : changes[key];
+    for (const key of allowed) if (Object.hasOwn(changes, key)) patch[key] = key === "tags" ? normalizedTags(changes[key]) : key === "collectionIds" ? [...new Set((changes[key] || []).map(String))] : changes[key];
     const updated = { ...current, ...patch, updatedAt: Date.now() };
     store.put(updated);
     await transactionDone(tx);
@@ -219,11 +241,93 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
   }
 
   async function deleteEntry(id) {
+    return moveToTrash(id);
+  }
+
+  async function moveToTrash(id) {
+    return updateEntry(id, { deletedAt: Date.now() });
+  }
+
+  async function restoreFromTrash(id) {
+    return updateEntry(id, { deletedAt: null });
+  }
+
+  async function permanentlyDelete(id) {
     const db = await database();
     const tx = db.transaction(["entries", "blobs"], "readwrite");
     tx.objectStore("entries").delete(id);
     tx.objectStore("blobs").delete(id);
     await transactionDone(tx);
+  }
+
+  async function listTrash(options = {}) {
+    return listEntries({ ...options, includeTrash: true, sort: options.sort || "oldest" });
+  }
+
+  async function findDuplicates() {
+    const { items } = await listEntries({ limit: 10000 });
+    const groups = new Map();
+    for (const item of items) if (item.contentHash) {
+      const group = groups.get(item.contentHash) || [];
+      group.push(item); groups.set(item.contentHash, group);
+    }
+    return [...groups.entries()].filter(([, group]) => group.length > 1).map(([hash, entries]) => ({
+      hash, entries, duplicateCount: entries.length - 1,
+      reclaimableBytes: entries.slice(1).reduce((sum, entry) => sum + (entry.storedSize || entry.size || 0), 0)
+    }));
+  }
+
+  async function createCollection(name) {
+    const clean = String(name || "").trim().slice(0, 80);
+    if (!clean) throw new FileKitError("INVALID_COLLECTION", "Enter a collection name.");
+    const db = await database();
+    const id = makeId(), collection = { id, name: clean, createdAt: Date.now() };
+    const tx = db.transaction("collections", "readwrite");
+    tx.objectStore("collections").add(collection);
+    await transactionDone(tx);
+    return collection;
+  }
+
+  async function listCollections() {
+    const db = await database();
+    return requestValue(db.transaction("collections", "readonly").objectStore("collections").getAll());
+  }
+
+  async function exportBackup() {
+    const db = await database();
+    const [entries, blobs, collections] = await Promise.all([
+      requestValue(db.transaction("entries", "readonly").objectStore("entries").getAll()),
+      requestValue(db.transaction("blobs", "readonly").objectStore("blobs").getAll()),
+      listCollections()
+    ]);
+    const payload = { format: "filekit-library-backup", version: 1, exportedAt: Date.now(), entries, collections, blobs: [] };
+    for (const record of blobs) {
+      const bytes = new Uint8Array(await record.blob.arrayBuffer());
+      let binary = ""; for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      payload.blobs.push({ id: record.id, base64: btoa(binary) });
+    }
+    return new Blob([JSON.stringify(payload)], { type: "application/json" });
+  }
+
+  async function importBackup(file) {
+    if (!(file instanceof Blob) || file.size > 500 * 1024 * 1024) throw new FileKitError("BACKUP_LIMIT", "Backup must be smaller than 500 MiB.");
+    let payload; try { payload = JSON.parse(await file.text()); } catch { throw new FileKitError("INVALID_BACKUP", "Backup file is not valid JSON."); }
+    if (payload?.format !== "filekit-library-backup" || !Array.isArray(payload.entries) || !Array.isArray(payload.blobs) || !Array.isArray(payload.collections)) throw new FileKitError("INVALID_BACKUP", "This is not a supported FileKit library backup.");
+    if (payload.entries.length > 10000 || payload.blobs.length !== payload.entries.length) throw new FileKitError("INVALID_BACKUP", "Backup record counts are invalid.");
+    const blobMap = new Map(payload.blobs.map(record => [record.id, record.base64]));
+    const db = await database();
+    const tx = db.transaction(["entries", "blobs", "collections"], "readwrite");
+    for (const entry of payload.entries) {
+      const encoded = blobMap.get(entry.id);
+      if (typeof encoded !== "string" || !entry.id || !entry.name) { tx.abort(); throw new FileKitError("INVALID_BACKUP", "Backup contains an incomplete file record."); }
+      let binary; try { binary = atob(encoded); } catch { tx.abort(); throw new FileKitError("INVALID_BACKUP", "Backup contains invalid file bytes."); }
+      const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      tx.objectStore("entries").put({ ...entry, deletedAt: entry.deletedAt || null });
+      tx.objectStore("blobs").put({ id: entry.id, blob: new Blob([bytes]) });
+    }
+    for (const collection of payload.collections) if (collection.id && collection.name) tx.objectStore("collections").put(collection);
+    await transactionDone(tx);
+    return { imported: payload.entries.length, collections: payload.collections.length };
   }
 
   async function getStats() {
@@ -241,5 +345,5 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     return navigator.storage.persist();
   }
 
-  return { saveFile, listEntries, getEntry, getBlob, updateEntry, markOpened, deleteEntry, getStats, requestPersistentStorage };
+  return { saveFile, listEntries, getEntry, getBlob, updateEntry, markOpened, deleteEntry, moveToTrash, restoreFromTrash, permanentlyDelete, listTrash, findDuplicates, createCollection, listCollections, exportBackup, importBackup, getStats, requestPersistentStorage };
 }
