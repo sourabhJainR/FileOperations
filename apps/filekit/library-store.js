@@ -322,6 +322,8 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       listCollections(),
       listRules()
     ]);
+    const totalStoredBytes = blobs.reduce((sum, record) => sum + (record.blob?.size || 0), 0);
+    if (totalStoredBytes > 150 * 1024 * 1024) throw new FileKitError("BACKUP_LIMIT", "This library is larger than the 150 MiB backup export limit. Export selected files in smaller groups.");
     const payload = { format: "filekit-library-backup", version: 1, exportedAt: Date.now(), entries, collections, rules, blobs: [] };
     for (const record of blobs) {
       const bytes = new Uint8Array(await record.blob.arrayBuffer());
@@ -332,7 +334,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
   }
 
   async function importBackup(file) {
-    if (!(file instanceof Blob) || file.size > 500 * 1024 * 1024) throw new FileKitError("BACKUP_LIMIT", "Backup must be smaller than 500 MiB.");
+    if (!(file instanceof Blob) || file.size > 200 * 1024 * 1024) throw new FileKitError("BACKUP_LIMIT", "Backup must be smaller than 200 MiB.");
     let payload; try { payload = JSON.parse(await file.text()); } catch { throw new FileKitError("INVALID_BACKUP", "Backup file is not valid JSON."); }
     if (payload?.format !== "filekit-library-backup" || !Array.isArray(payload.entries) || !Array.isArray(payload.blobs) || !Array.isArray(payload.collections) || (payload.rules !== undefined && !Array.isArray(payload.rules))) throw new FileKitError("INVALID_BACKUP", "This is not a supported FileKit library backup.");
     if (payload.entries.length > 10000 || payload.blobs.length !== payload.entries.length) throw new FileKitError("INVALID_BACKUP", "Backup record counts are invalid.");
@@ -347,7 +349,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       let binary; try { binary = atob(encoded); } catch { throw new FileKitError("INVALID_BACKUP", "Backup contains invalid file bytes."); }
       const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
       totalStored += bytes.byteLength;
-      if (totalStored > 500 * 1024 * 1024 || (Number.isFinite(entry.storedSize) && entry.storedSize !== bytes.byteLength)) throw new FileKitError("INVALID_BACKUP", "Backup content sizes do not match their metadata.");
+      if (totalStored > 150 * 1024 * 1024 || (Number.isFinite(entry.storedSize) && entry.storedSize !== bytes.byteLength)) throw new FileKitError("INVALID_BACKUP", "Backup content sizes do not match their metadata.");
       const storedBlob = new Blob([bytes]);
       if (entry.contentHash && globalThis.crypto?.subtle) {
         const originalBlob = await decompressFromStorage(storedBlob, entry.encoding);
