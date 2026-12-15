@@ -51,3 +51,46 @@ test("library labels can be edited and an item can be archived and restored", as
   await page.locator('[data-view="library"]').click();
   await expect(page.locator(".file-card").filter({ has: page.getByRole("heading", { name: "project-notes.md" }) })).toBeVisible();
 });
+
+
+test("library supports content search, collections, duplicate review, Trash and backup export", async ({ page }) => {
+  await page.goto("/library.html");
+  const body = "searchable private marker for filekit regression ".repeat(40);
+  for (const name of ["alpha-notes.txt", "alpha-copy.txt"]) {
+    await page.locator("#filePicker").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(body) });
+  }
+  await page.locator("#searchInput").fill("private marker");
+  await expect(page.locator(".file-card")).toHaveCount(2);
+  await page.locator("#clearSearch").click();
+
+  page.once("dialog", dialog => dialog.accept("Regression collection"));
+  await page.locator("#createCollectionButton").click();
+  await expect(page.locator("#collectionNav")).toContainText("Regression collection");
+
+  const first = page.locator(".file-card").filter({ has: page.getByRole("heading", { name: "alpha-notes.txt" }) });
+  await first.click();
+  await page.locator("#editCollections").selectOption({ label: "Regression collection" });
+  await page.locator("#saveLabels").click();
+  await page.locator('[data-collection]').click();
+  await expect(page.locator(".file-card")).toHaveCount(1);
+
+  await page.locator("#duplicateScanButton").click();
+  await expect(page.locator("#statusMessage")).toContainText("exact duplicate group");
+
+  await page.locator('[data-view="library"]').click();
+  await page.locator(".file-card").filter({ has: page.getByRole("heading", { name: "alpha-notes.txt" }) }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#removeDetail").click();
+  await page.locator('[data-view="trash"]').click();
+  const trashed = page.locator(".file-card").filter({ has: page.getByRole("heading", { name: "alpha-notes.txt" }) });
+  await expect(trashed).toBeVisible();
+  await trashed.click();
+  await page.locator("#restoreDetail").click();
+  await page.locator('[data-view="library"]').click();
+  await expect(page.locator(".file-card").filter({ has: page.getByRole("heading", { name: "alpha-notes.txt" }) })).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.locator("#backupExportButton").click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("filekit-library-backup.json");
+});
