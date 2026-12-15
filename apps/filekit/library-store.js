@@ -127,7 +127,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       throw new FileKitError("INVALID_LIBRARY_FILE", "Choose a valid file to add to the library.");
     }
     const compressed = await compressForStorage(file);
-    const [contentHash, searchText] = await Promise.all([contentFingerprint(file), searchableText(file)]);
+    const [contentHash, extractedText] = await Promise.all([contentFingerprint(file), details.searchText !== undefined ? Promise.resolve(String(details.searchText).slice(0, 500_000)) : searchableText(file)]);
     const id = makeId();
     const timestamp = Date.now();
     const entry = {
@@ -145,7 +145,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       sourcePath: String(details.sourcePath || ""),
       tags: normalizedTags(details.tags),
       contentHash,
-      searchText,
+      searchText: extractedText.toLowerCase(),
       collectionIds: Array.isArray(details.collectionIds) ? [...new Set(details.collectionIds.map(String))] : [],
       deletedAt: null,
       favorite: false,
