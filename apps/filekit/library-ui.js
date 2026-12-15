@@ -61,19 +61,18 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 function entryMatches(entry, query) {
-  const text = [entry.name, entry.purpose, entry.category, entry.folder, ...(entry.tags || [])].join(" ").toLowerCase();
+  const text = [entry.name, entry.purpose, entry.category, entry.folder, ...(entry.tags || []), entry.searchText || ""].join(" ").toLowerCase();
   return text.includes(query);
 }
 function getVisibleEntries() {
   let entries = [...allEntries];
   if (view === "favorites") entries = entries.filter(entry => entry.favorite && !entry.archived);
-  if (view === "trash") entries = entries.filter(entry => entry.deletedAt);
+  if (view === "trash") entries = [...trashEntries];
   else if (view === "recent") {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     entries = entries.filter(entry => !entry.archived && Math.max(entry.lastOpenedAt || 0, entry.addedAt || 0) >= cutoff);
     entries.sort((a, b) => Math.max(b.lastOpenedAt || 0, b.addedAt || 0) - Math.max(a.lastOpenedAt || 0, a.addedAt || 0));
   } else if (view === "archives") entries = entries.filter(entry => entry.archived);
-  else if (view === "trash") entries = [...trashEntries];
   else if (collectionFilter) entries = entries.filter(entry => (entry.collectionIds || []).includes(collectionFilter));
   else entries = entries.filter(entry => !entry.archived);
   if (categoryFilter) entries = entries.filter(entry => entry.category === categoryFilter);
