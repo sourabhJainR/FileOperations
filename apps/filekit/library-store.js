@@ -176,7 +176,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       if (favorite !== undefined && entry.favorite !== favorite) return false;
       if (archived !== undefined && entry.archived !== archived) return false;
       if (needle) {
-        const haystack = [entry.name, entry.purpose, entry.category, entry.folder, ...(entry.tags || [])].join(" ").toLowerCase();
+        const haystack = [entry.name, entry.purpose, entry.category, entry.folder, ...(entry.tags || []), entry.searchText || ""].join(" ").toLowerCase();
         if (!haystack.includes(needle)) return false;
       }
       return true;
@@ -218,7 +218,7 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
       tx.abort();
       throw new FileKitError("LIBRARY_ENTRY_MISSING", "This file is no longer in the library.", { id });
     }
-    const allowed = ["name", "category", "purpose", "folder", "tags", "favorite", "archived", "collectionIds"];
+    const allowed = ["name", "category", "purpose", "folder", "tags", "favorite", "archived", "collectionIds", "deletedAt"];
     const patch = {};
     for (const key of allowed) if (Object.hasOwn(changes, key)) patch[key] = key === "tags" ? normalizedTags(changes[key]) : key === "collectionIds" ? [...new Set((changes[key] || []).map(String))] : changes[key];
     const updated = { ...current, ...patch, updatedAt: Date.now() };
