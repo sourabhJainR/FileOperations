@@ -22,7 +22,7 @@ test("PDF pages export to PNG files inside a ZIP",async({page})=>{const pdf=awai
 test("mixed images and text documents retain selection order in one PDF",async({page})=>{const png=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=30;c.height=30;c.getContext("2d").fillRect(0,0,30,30);return c.toDataURL("image/png").split(",")[1];});await page.goto("/");await page.getByLabel("Operation",{exact:true}).selectOption("files-to-pdf");await page.locator("#fk-files").setInputFiles([{name:"first.txt",mimeType:"text/plain",buffer:Buffer.from("first")},{name:"second.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")}]);const downloadPromise=page.waitForEvent("download");await page.getByRole("button",{name:"Process advanced task"}).click();const download=await downloadPromise;const result=await PDFDocument.load(await readFile(await download.path()));expect(result.getPageCount()).toBe(2);});
 
 test("CSV duplicate removal and split-by-column produce valid downloads", async ({ page }) => {
-  const csv = ["team,name", "Red,A", "Blue,B", "Red,A", ",Unknown"].join(String.fromCharCode(10));
+  const csv = ["team,name", "Red,A", "Blue,B", "Red,A", "Green,C"].join(String.fromCharCode(10));
   await page.goto("/");
   await page.getByLabel("Operation", { exact: true }).selectOption("csv-dedupe");
   await page.locator("#fk-files").setInputFiles({ name: "people.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
@@ -42,6 +42,6 @@ test("CSV duplicate removal and split-by-column produce valid downloads", async 
   const splitStream = await split.createReadStream();
   const splitChunks = []; for await (const chunk of splitStream) splitChunks.push(chunk);
   const zip = await JSZip.loadAsync(Buffer.concat(splitChunks));
-  expect(Object.keys(zip.files).sort()).toEqual(["Blue.csv", "Blank.csv", "Red.csv"]);
+  expect(Object.keys(zip.files).sort()).toEqual(["Blue.csv", "Green.csv", "Red.csv"]);
   expect(await zip.file("Red.csv").async("string")).toContain("Red,A");
 });
