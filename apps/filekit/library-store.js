@@ -315,19 +315,34 @@ export function createFileLibrary({ indexedDB = globalThis.indexedDB } = {}) {
     if (payload?.format !== "filekit-library-backup" || !Array.isArray(payload.entries) || !Array.isArray(payload.blobs) || !Array.isArray(payload.collections)) throw new FileKitError("INVALID_BACKUP", "This is not a supported FileKit library backup.");
     if (payload.entries.length > 10000 || payload.blobs.length !== payload.entries.length) throw new FileKitError("INVALID_BACKUP", "Backup record counts are invalid.");
     const blobMap = new Map(payload.blobs.map(record => [record.id, record.base64]));
-    const db = await database();
-    const tx = db.transaction(["entries", "blobs", "collections"], "readwrite");
+    if (blobMap.size !== payload.entries.length) throw new FileKitError("INVALID_BACKUP", "Backup contains duplicate or missing content IDs.");
+    const prepared = [];
+    let totalStored = 0;
     for (const entry of payload.entries) {
       const encoded = blobMap.get(entry.id);
-      if (typeof encoded !== "string" || !entry.id || !entry.name) { tx.abort(); throw new FileKitError("INVALID_BACKUP", "Backup contains an incomplete file record."); }
-      let binary; try { binary = atob(encoded); } catch { tx.abort(); throw new FileKitError("INVALID_BACKUP", "Backup contains invalid file bytes."); }
+      if (typeof encoded !== "string" || !entry.id || !entry.name || safeOutputName(entry.name) !== entry.name) throw new FileKitError("INVALID_BACKUP", "Backup contains an incomplete or unsafe file record.");
+      if (!Number.isFinite(entry.size) || entry.size < 0 || entry.size > 100 * 1024 * 1024) throw new FileKitError("INVALID_BACKUP", "Backup contains a file outside the supported size limit.", { name: entry.name });
+      let binary; try { binary = atob(encoded); } catch { throw new FileKitError("INVALID_BACKUP", "Backup contains invalid file bytes."); }
       const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      tx.objectStore("entries").put({ ...entry, deletedAt: entry.deletedAt || null });
-      tx.objectStore("blobs").put({ id: entry.id, blob: new Blob([bytes]) });
+      totalStored += bytes.byteLength;
+      if (totalStored > 500 * 1024 * 1024 || (Number.isFinite(entry.storedSize) && entry.storedSize !== bytes.byteLength)) throw new FileKitError("INVALID_BACKUP", "Backup content sizes do not match their metadata.");
+      const storedBlob = new Blob([bytes]);
+      if (entry.contentHash && globalThis.crypto?.subtle) {
+        const originalBlob = await decompressFromStorage(storedBlob, entry.encoding);
+        const actualHash = await contentFingerprint(originalBlob);
+        if (actualHash !== entry.contentHash) throw new FileKitError("BACKUP_INTEGRITY_FAILED", "Backup content failed its SHA-256 check.", { name: entry.name });
+      }
+      prepared.push({ entry: { ...entry, deletedAt: entry.deletedAt || null }, blob: storedBlob });
+    }
+    const db = await database();
+    const tx = db.transaction(["entries", "blobs", "collections"], "readwrite");
+    for (const item of prepared) {
+      tx.objectStore("entries").put(item.entry);
+      tx.objectStore("blobs").put({ id: item.entry.id, blob: item.blob });
     }
     for (const collection of payload.collections) if (collection.id && collection.name) tx.objectStore("collections").put(collection);
     await transactionDone(tx);
-    return { imported: payload.entries.length, collections: payload.collections.length };
+    return { imported: prepared.length, collections: payload.collections.length };
   }
 
   async function inspectIntegrity() {
