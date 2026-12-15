@@ -18,7 +18,7 @@ Use **Install FileKit** in the app header when the browser offers installation. 
 |---|---|---|
 | PDF | Merge, split/extract pages, rotate, raster-based compression, text extraction, page images, text comparison | No OCR; raster compression loses selectable text and vector content; visual comparison is not semantic comparison |
 | Images | Resize, format conversion, images to PDF, side-by-side comparison and pixel difference | Browser codecs determine format support; animation and metadata preservation are not guaranteed |
-| Spreadsheets | CSV/XLSX import, CSV/JSON/HTML export, workbook sheet listing and comparison foundations | UI currently exposes first-sheet operations; formula recalculation, macros and formatting fidelity are not guaranteed |
+| Spreadsheets | CSV/XLSX import, multi-sheet export/comparison, workbook consolidation, CSV duplicate-row removal and split-by-column | Formula recalculation, macros and formatting fidelity are not guaranteed |
 | Documents | DOCX text extraction | Not a full DOCX-to-PDF or DOCX-to-ODT layout-preserving converter |
 | Archives | ZIP creation and extraction foundations | Do not process untrusted archives until path traversal, entry-count and expanded-size limits are enforced in the UI flow |
 | General | File information, drag/drop, local processing | Batch progress, cancellation and all resource limits are not yet integrated into every legacy operation |
@@ -30,7 +30,7 @@ See [FileKit implementation notes](apps/filekit/README.md) for build, privacy an
 
 Open the **File Library** from the FileKit header or visit `/library.html`. It provides a persistent, searchable local library with favorites, recent files, editable purpose labels, automatic tags, category views, file previews, and a reviewable archive for older items.
 
-The library stores file metadata separately from file content in IndexedDB. It requests persistent browser storage where supported, but the browser and user profile control quota and eviction. Important files should still be backed up outside the browser. Selected files are never sent to a FileKit processing backend.
+The library stores file metadata separately from file content in IndexedDB. It indexes supported text, PDF selectable text, DOCX and XLSX content locally, groups exact duplicates by SHA-256 for review, supports custom collections, a recoverable Trash and user-defined import rules, and provides JSON backup/restore plus storage integrity checks. It requests persistent browser storage where supported, but the browser and user profile control quota and eviction. Important files should still be backed up outside the browser. Selected files are never sent to a FileKit processing backend.
 
 Storage compression is adaptive and conservative: eligible text-like formats (such as TXT, CSV, JSON, XML, Markdown and source files) are gzip-compressed only when the result saves at least 8%. PDFs, Office documents, images, archives and other formats that are already compressed or fidelity-sensitive are stored unchanged.
 

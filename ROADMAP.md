@@ -98,7 +98,7 @@ Acceptance: desktop and sync remain optional; local-only use remains fully suppo
 6. Add local intelligence as optional modules.
 7. Add automation, desktop and optional encrypted sync.
 
-## GitHub implementation tracking
+## Current implementation status\n\nImplemented in [PR #16](https://github.com/sourabhJainR/FileOperations/pull/16): local text/PDF/DOCX/XLSX indexing, exact duplicate review, custom collections, Trash/restore/permanent deletion, JSON backup/restore with content integrity checks, integrity diagnostics, storage reporting, deterministic import rules, legacy file budgets and CSV deduplication/splitting. The remaining phases below are not complete until separate implementations and tests are merged.\n\n## GitHub implementation tracking
 
 - [#10 Safety budgets and validation](https://github.com/sourabhJainR/FileOperations/issues/10)
 - [#11 Library search, collections, trash and backup/restore](https://github.com/sourabhJainR/FileOperations/issues/11)

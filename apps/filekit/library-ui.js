@@ -1,4 +1,10 @@
 import JSZip from "jszip";
+import { applyFileRules, normalizeFileRule } from "./rules.js";
+import * as pdfjs from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import * as XLSX from "xlsx";
+import * as mammoth from "mammoth";
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 import { createFileLibrary, archiveCandidates } from "./library-store.js";
 import { classifyFile, buildOrganizationPlan, scanDirectoryHandle, applyOrganizationPlan, exportOrganizedZip } from "./organizer.js";
 
@@ -6,6 +12,10 @@ const $ = id => document.getElementById(id);
 const library = createFileLibrary();
 let allEntries = [];
 let view = "library";
+let trashEntries = [];
+let collections = [];
+let automationRules = [];
+let collectionFilter = "";
 let categoryFilter = "";
 let tagFilter = "";
 let selectedId = null;
@@ -15,6 +25,39 @@ let currentPlan = [];
 let directoryHandle = null;
 let previewUrl = null;
 let archiveSelection = [];
+
+
+async function extractSearchText(file) {
+  if (!file || file.size > 25 * 1024 * 1024) return "";
+  const name = file.name.toLowerCase();
+  try {
+    if (/\.(txt|md|csv|json|xml|html?|css|js|ts|yaml|yml|log|svg|py|cs|java|rs|go|sql)$/i.test(name) || /^text\//i.test(file.type || "")) {
+      return (await file.text()).slice(0, 500_000);
+    }
+    if (name.endsWith(".pdf")) {
+      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      try {
+        const chunks = [];
+        for (let pageNo = 1; pageNo <= Math.min(pdf.numPages, 100); pageNo++) {
+          const page = await pdf.getPage(pageNo);
+          const content = await page.getTextContent();
+          chunks.push(content.items.map(item => item.str || "").join(" "));
+          if (chunks.join(" ").length >= 500_000) break;
+        }
+        return chunks.join("\n").slice(0, 500_000);
+      } finally { await pdf.destroy(); }
+    }
+    if (name.endsWith(".docx")) {
+      const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      return result.value.slice(0, 500_000);
+    }
+    if (/\.(xlsx|xls|xlsm)$/i.test(name)) {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      return workbook.SheetNames.slice(0, 10).map(sheet => XLSX.utils.sheet_to_csv(workbook.Sheets[sheet])).join("\n").slice(0, 500_000);
+    }
+  } catch { return ""; }
+  return "";
+}
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -58,17 +101,19 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 function entryMatches(entry, query) {
-  const text = [entry.name, entry.purpose, entry.category, entry.folder, ...(entry.tags || [])].join(" ").toLowerCase();
+  const text = [entry.name, entry.purpose, entry.category, entry.folder, ...(entry.tags || []), entry.searchText || ""].join(" ").toLowerCase();
   return text.includes(query);
 }
 function getVisibleEntries() {
   let entries = [...allEntries];
   if (view === "favorites") entries = entries.filter(entry => entry.favorite && !entry.archived);
+  if (view === "trash") entries = [...trashEntries];
   else if (view === "recent") {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     entries = entries.filter(entry => !entry.archived && Math.max(entry.lastOpenedAt || 0, entry.addedAt || 0) >= cutoff);
     entries.sort((a, b) => Math.max(b.lastOpenedAt || 0, b.addedAt || 0) - Math.max(a.lastOpenedAt || 0, a.addedAt || 0));
   } else if (view === "archives") entries = entries.filter(entry => entry.archived);
+  else if (collectionFilter) entries = entries.filter(entry => (entry.collectionIds || []).includes(collectionFilter));
   else entries = entries.filter(entry => !entry.archived);
   if (categoryFilter) entries = entries.filter(entry => entry.category === categoryFilter);
   if (tagFilter) entries = entries.filter(entry => (entry.tags || []).includes(tagFilter));
@@ -91,6 +136,11 @@ function refreshSidebar() {
   $("allCount").textContent = active.length;
   $("favoriteCount").textContent = active.filter(entry => entry.favorite).length;
   $("archiveCount").textContent = allEntries.filter(entry => entry.archived).length;
+  $("trashCount").textContent = trashEntries.length;
+  $("ruleNav").innerHTML = automationRules.map(rule => `<div class="tag-chip">${escapeHtml(rule.name)} <button type="button" data-rule-delete="${escapeHtml(rule.id)}" aria-label="Delete rule">×</button></div>`).join("");
+  $("ruleNav").querySelectorAll("[data-rule-delete]").forEach(button => button.addEventListener("click", async event => { event.stopPropagation(); if (!confirm("Delete this automation rule?")) return; await library.deleteRule(button.dataset.ruleDelete); await reload(); status("Rule deleted."); }));
+  $("collectionNav").innerHTML = collections.map(collection => `<button class="side-link" data-collection="${escapeHtml(collection.id)}">${escapeHtml(collection.name)}</button>`).join("");
+  $("collectionNav").querySelectorAll("[data-collection]").forEach(button => button.addEventListener("click", () => { collectionFilter = button.dataset.collection; view = "library"; categoryFilter = ""; tagFilter = ""; render(); }));
   const categoryCounts = new Map();
   active.forEach(entry => categoryCounts.set(entry.category, (categoryCounts.get(entry.category) || 0) + 1));
   document.querySelectorAll("[data-category]").forEach(button => {
@@ -187,15 +237,15 @@ function render() {
   refreshSidebar();
   renderFilters();
   const entries = getVisibleEntries();
-  const title = view === "favorites" ? "Favorites" : view === "recent" ? "Recently touched" : view === "archives" ? "Your archives" : categoryFilter ? categoryFilter : tagFilter ? "#" + tagFilter : "Your files";
+  const title = view === "favorites" ? "Favorites" : view === "recent" ? "Recently touched" : view === "archives" ? "Your archives" : view === "trash" ? "Trash" : collectionFilter ? (collections.find(c => c.id === collectionFilter)?.name || "Collection") : categoryFilter ? categoryFilter : tagFilter ? "#" + tagFilter : "Your files";
   $("resultsTitle").textContent = title;
   $("resultsCount").textContent = entries.length ? Math.min(entries.length, visibleCount) + " of " + entries.length + " files" : "No matching files";
-  $("pageTitle").textContent = view === "archives" ? "A quieter place for older files." : view === "favorites" ? "The files you return to." : view === "recent" ? "Pick up where you left off." : "Everything, in its place.";
-  $("pageSubtitle").textContent = view === "archives" ? "Archived files remain searchable and can be restored whenever you need them." : "One calm home for the files you care about. Search by name, purpose or tag.";
+  $("pageTitle").textContent = view === "archives" ? "A quieter place for older files." : view === "trash" ? "Recently removed files." : view === "favorites" ? "The files you return to." : view === "recent" ? "Pick up where you left off." : "Everything, in its place.";
+  $("pageSubtitle").textContent = view === "archives" ? "Archived files remain searchable and can be restored whenever you need them." : view === "trash" ? "Restore files or permanently delete them. Your original files outside FileKit are not affected." : "One calm home for the files you care about. Search by name, purpose, tags or indexed text.";
   $("fileGrid").classList.toggle("hidden", !entries.length);
   $("emptyState").classList.toggle("visible", !entries.length && allEntries.length === 0);
   $("emptyState").classList.toggle("hidden", entries.length > 0 || allEntries.length > 0);
-  $("dropZone").classList.toggle("hidden", view === "archives");
+  $("dropZone").classList.toggle("hidden", view === "archives" || view === "trash");
   $("fileGrid").classList.toggle("hidden", !entries.length);
   if (allEntries.length > 0 && !entries.length) {
     $("emptyState").classList.remove("visible");
@@ -206,8 +256,11 @@ function render() {
   refreshStats();
 }
 async function reload() {
-  const result = await library.listEntries({ limit: 10000, sort: "recent" });
+  const [result, trash, savedCollections, savedRules] = await Promise.all([library.listEntries({ limit: 10000, sort: "recent" }), library.listTrash({ limit: 10000 }), library.listCollections(), library.listRules()]);
   allEntries = result.items;
+  trashEntries = trash.items;
+  collections = savedCollections;
+  automationRules = savedRules;
   render();
 }
 function typeLabel(entry) {
@@ -218,6 +271,7 @@ function renderDetails(entry) {
     $("detailsPanel").innerHTML = '<div class="details-empty"><div class="details-icon">⌁</div><strong>Select a file</strong><span>Purpose, tags, storage and quick actions will appear here.</span></div>';
     return;
   }
+  const inTrash = Boolean(entry.deletedAt);
   $("detailsPanel").innerHTML = '<div class="details-content">' +
     '<div class="details-preview" id="detailPreview"><span>' + escapeHtml(extension(entry.name)) + "</span></div>" +
     '<div class="eyebrow">' + escapeHtml(entry.category.toUpperCase()) + "</div>" +
@@ -234,9 +288,21 @@ function renderDetails(entry) {
     '<div class="detail-field"><label for="editCategory">Category</label><select id="editCategory">' + ["Documents", "Work", "Personal", "Media", "Data", "Development", "Archives", "Review", "General"].map(value => '<option ' + (value === entry.category ? "selected" : "") + ">" + value + "</option>").join("") + "</select></div>" +
     '<div class="detail-field"><label for="editFolder">Folder label</label><input id="editFolder" value="' + escapeHtml(entry.folder) + '"></div>' +
     '<div class="detail-field"><label for="editTags">Tags (comma separated)</label><input id="editTags" value="' + escapeHtml((entry.tags || []).join(", ")) + '"></div>' +
+    '<div class="detail-field"><label for="editCollections">Collections</label><select id="editCollections" multiple size="3">' + collections.map(collection => '<option value="' + escapeHtml(collection.id) + '" ' + ((entry.collectionIds || []).includes(collection.id) ? "selected" : "") + '>' + escapeHtml(collection.name) + '</option>').join("") + "</select></div>" +
     '<button class="button quiet" id="saveLabels" type="button">Save labels</button></div>' +
     '<div class="detail-section"><div class="detail-label">LOCATION</div><div class="detail-value">' + escapeHtml(entry.sourcePath || entry.folder || "FileKit Library") + "</div></div>" +
     '<div class="detail-actions"><button class="button quiet" id="archiveDetail" type="button">' + (entry.archived ? "Restore to library" : "Archive file") + "</button><button class=\"button quiet\" id=\"removeDetail\" type=\"button\">Remove from library</button></div></div>";
+  if (inTrash) {
+    $("archiveDetail").hidden = true; $("removeDetail").hidden = true;
+    const actions = document.createElement("div"); actions.className = "detail-actions";
+    actions.innerHTML = '<button class="button primary" id="restoreDetail" type="button">Restore from Trash</button><button class="button quiet" id="purgeDetail" type="button">Delete permanently</button>';
+    $("detailsPanel").querySelector(".details-content").append(actions);
+    $("restoreDetail").addEventListener("click", async () => { await library.restoreFromTrash(entry.id); selectedId = null; await reload(); renderDetails(null); status("File restored."); });
+    $("purgeDetail").addEventListener("click", async () => { if (!confirm("Permanently delete this FileKit copy? This cannot be undone.")) return; await library.permanentlyDelete(entry.id); selectedId = null; await reload(); renderDetails(null); status("File permanently deleted."); });
+  } else {
+    $("removeDetail").textContent = "Move to Trash";
+    $("removeDetail").addEventListener("click", async () => { if (!confirm("Move this file to Trash? You can restore it later.")) return; await library.moveToTrash(entry.id); selectedId = null; await reload(); renderDetails(null); status("File moved to Trash."); });
+  }
   $("downloadDetail").addEventListener("click", () => downloadEntry(entry.id));
   $("favoriteDetail").addEventListener("click", async () => {
     await library.updateEntry(entry.id, { favorite: !entry.favorite });
@@ -245,7 +311,8 @@ function renderDetails(entry) {
   });
   $("saveLabels").addEventListener("click", async () => {
     const tags = $("editTags").value.split(",").map(tag => tag.trim()).filter(Boolean);
-    await library.updateEntry(entry.id, { purpose: $("editPurpose").value.trim() || "Unclassified", category: $("editCategory").value, folder: $("editFolder").value.trim() || "General", tags });
+    const collectionIds = [...$("editCollections").selectedOptions].map(option => option.value);
+    await library.updateEntry(entry.id, { purpose: $("editPurpose").value.trim() || "Unclassified", category: $("editCategory").value, folder: $("editFolder").value.trim() || "General", tags, collectionIds });
     await reload();
     renderDetails(allEntries.find(item => item.id === entry.id));
     status("Labels saved.");
@@ -255,14 +322,6 @@ function renderDetails(entry) {
     await reload();
     renderDetails(allEntries.find(item => item.id === entry.id));
     status(entry.archived ? "File restored to your library." : "File moved to Archives.");
-  });
-  $("removeDetail").addEventListener("click", async () => {
-    if (!confirm("Remove this copy from the FileKit library? Your original file outside FileKit will not be affected.")) return;
-    await library.deleteEntry(entry.id);
-    selectedId = null;
-    await reload();
-    renderDetails(null);
-    status("File removed from the local library.");
   });
   loadPreview(entry).catch(() => {});
 }
@@ -315,7 +374,9 @@ async function addFiles(files) {
       const path = file.webkitRelativePath || file.name;
       if (path.split("/").some(part => part.startsWith(".") || ["node_modules", ".git", "dist", "build"].includes(part.toLowerCase()))) continue;
       const suggested = classifyFile({ name: file.name, path, size: file.size, lastModified: file.lastModified });
-      const entry = await library.saveFile(file, { category: suggested.area, purpose: suggested.purpose, folder: suggested.targetFolder, sourcePath: path, tags: [...suggested.tags, "imported"] });
+      const searchText = await extractSearchText(file);
+      const ruled = applyFileRules(file, { category: suggested.area, purpose: suggested.purpose, folder: suggested.targetFolder, tags: [...suggested.tags, "imported"] }, automationRules);
+      const entry = await library.saveFile(file, { ...ruled.metadata, sourcePath: path, searchText });
       saved += Math.max(0, file.size - entry.storedSize);
       added++;
     } catch {
@@ -425,6 +486,14 @@ async function confirmArchive() {
 }
 function wireEvents() {
   $("addButton").addEventListener("click", () => $("filePicker").click());
+  $("createRuleButton").addEventListener("click", async () => { const name = prompt("Rule name"); if (!name) return; const extension = prompt("Match file extension (for example pdf, xlsx)"); const nameContains = prompt("Optional filename text to match", "") || ""; const category = prompt("Set category (optional)", "") || ""; const purpose = prompt("Set purpose (optional)", "") || ""; const tags = (prompt("Add tags separated by commas (optional)", "") || "").split(",").map(value => value.trim()).filter(Boolean); try { const rule = normalizeFileRule({ id: crypto.randomUUID(), name, match: { extension, nameContains }, set: { category, purpose, tags } }); await library.saveRule(rule); await reload(); status("Rule saved. It will apply to future imports."); } catch (error) { status(error.message, true); } });
+  $("integrityButton").addEventListener("click", async () => { try { status("Checking local library records..."); const report = await library.inspectIntegrity(); if (report.missingBlobs.length) { status("Storage warning: " + report.missingBlobs.length + " file record(s) have missing content. Export diagnostics and restore from backup if available.", true); return; } if (report.orphanBlobs.length) { if (confirm("Found " + report.orphanBlobs.length + " orphaned content record(s). Remove only these records?")) { await library.cleanupOrphanBlobs(); status("Removed orphaned content records. All file entries were preserved."); } else status("Found " + report.orphanBlobs.length + " orphaned content records. No changes made."); return; } status("Library integrity check passed for " + report.totalEntries + " file(s)."); } catch (error) { status(error.message, true); } });
+  $("backupExportButton").addEventListener("click", async () => { try { status("Preparing local library backup..."); const blob = await library.exportBackup(); downloadBlob(blob, "filekit-library-backup.json"); status("Backup exported. Store it somewhere safe."); } catch (error) { status(error.message, true); } });
+  $("backupImportButton").addEventListener("click", () => $("backupPicker").click());
+  $("backupPicker").addEventListener("change", async event => { const file = event.target.files?.[0]; if (!file) return; if (!confirm("Restore this backup into the current library? Matching IDs will be replaced.")) { event.target.value = ""; return; } try { const result = await library.importBackup(file); await reload(); status("Restored " + result.imported + " files and " + result.collections + " collections."); } catch (error) { status(error.message, true); } event.target.value = ""; });
+  $("createCollectionButton").addEventListener("click", async () => { const name = prompt("Collection name"); if (!name) return; try { await library.createCollection(name); await reload(); status("Collection created."); } catch (error) { status(error.message, true); } });
+  $("storageReportButton").addEventListener("click", async () => { try { const report = await library.getStorageReport(); const byType = report.byType.slice(0, 8).map(item => item.type + ": " + formatBytes(item.bytes) + " (" + item.count + ")").join("\\n"); alert("Files: " + report.files + "\\nStored: " + formatBytes(report.storedBytes) + "\\nOriginal: " + formatBytes(report.originalBytes) + "\\nCompression saved: " + formatBytes(report.compressionSavings) + "\\nExact duplicate savings: " + formatBytes(report.duplicateBytes) + "\\n\\nLargest files:\\n" + report.largest.slice(0, 5).map(item => item.name + " — " + formatBytes(item.size)).join("\\n") + "\\n\\nBy type:\\n" + byType); } catch (error) { status(error.message, true); } });
+  $("duplicateScanButton").addEventListener("click", async () => { try { status("Checking file fingerprints..."); const groups = await library.findDuplicates(); if (!groups.length) { status("No exact duplicates found. Files without a supported SHA-256 fingerprint are excluded."); return; } const bytes = groups.reduce((sum, group) => sum + group.reclaimableBytes, 0); const summary = groups.map(group => group.entries.map(entry => entry.name).join(" = ")).join("\n"); status("Found " + groups.length + " exact duplicate group(s). Up to " + formatBytes(bytes) + " could be reclaimed after review. No files were changed.\n" + summary); } catch (error) { status(error.message, true); } });
   $("addAnotherButton").addEventListener("click", () => $("filePicker").click());
   $("browseButton").addEventListener("click", () => $("filePicker").click());
   $("emptyAddButton").addEventListener("click", () => $("filePicker").click());
@@ -448,7 +517,7 @@ function wireEvents() {
     status(saved ? "The browser granted persistent storage for this site." : "Persistent storage was not granted. Export important files elsewhere as a backup.");
   });
   document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
-    view = button.dataset.view; categoryFilter = ""; tagFilter = ""; visibleCount = 100; render();
+    view = button.dataset.view; categoryFilter = ""; tagFilter = ""; collectionFilter = ""; visibleCount = 100; selectedId = null; renderDetails(null); render();
   }));
   document.querySelectorAll("[data-category]").forEach(button => button.addEventListener("click", () => {
     categoryFilter = categoryFilter === button.dataset.category ? "" : button.dataset.category;

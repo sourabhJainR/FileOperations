@@ -20,7 +20,7 @@
       <a href="./index.html">File tools</a>
     </nav>
     <div class="top-actions">
-      <button class="button quiet" id="organizeButton" type="button">Organize a folder</button>
+      <button class="button quiet" id="createRuleButton" type="button">New rule</button><button class="button quiet" id="integrityButton" type="button">Check storage</button><button class="button quiet" id="backupExportButton" type="button">Export backup</button><button class="button quiet" id="backupImportButton" type="button">Restore backup</button><input id="backupPicker" type="file" accept="application/json,.json" hidden><button class="button quiet" id="organizeButton" type="button">Organize a folder</button>
       <button class="button primary" id="addButton" type="button">Add files</button>
       <input id="filePicker" type="file" multiple hidden>
       <input id="folderPicker" type="file" webkitdirectory directory multiple hidden>
@@ -34,6 +34,7 @@
       <button class="side-link" data-view="favorites"><span class="side-icon">☆</span> Favorites <span class="side-count" id="favoriteCount">0</span></button>
       <button class="side-link" data-view="recent"><span class="side-icon">◷</span> Recent</button>
       <button class="side-link" data-view="archives"><span class="side-icon">▤</span> Archives <span class="side-count" id="archiveCount">0</span></button>
+      <button class="side-link" data-view="trash"><span class="side-icon">⌫</span> Trash <span class="side-count" id="trashCount">0</span></button>
       <div class="sidebar-divider"></div>
       <div class="sidebar-label">CATEGORIES</div>
       <div id="categoryNav" class="category-nav">
@@ -46,6 +47,8 @@
         <button class="side-link" data-category="Archives"><span class="category-dot archive"></span> Archive files</button>
         <button class="side-link" data-category="Review"><span class="category-dot review"></span> Needs review</button>
       </div>
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-label">AUTOMATION RULES</div><div id="ruleNav" class="category-nav"></div><div class="sidebar-divider"></div><div class="sidebar-label">COLLECTIONS</div><button class="side-link" id="createCollectionButton" type="button">＋ New collection</button><div id="collectionNav" class="category-nav"></div>
       <div class="sidebar-divider"></div>
       <div class="sidebar-label">YOUR TAGS</div>
       <div class="tag-list" id="tagNav"><span class="muted small">Tags appear as you add files.</span></div>
@@ -79,7 +82,7 @@
 
       <section class="library-toolbar">
         <div class="search-wrap"><span class="search-icon">⌕</span><input id="searchInput" type="search" placeholder="Search files, purpose or tags" autocomplete="off"><kbd> / </kbd></div>
-        <div class="toolbar-controls">
+        <div class="toolbar-controls"><button class="button quiet" id="storageReportButton" type="button">Storage report</button><button class="button quiet" id="duplicateScanButton" type="button">Find duplicates</button>
           <label class="sr-only" for="sortSelect">Sort files</label>
           <select id="sortSelect"><option value="recent">Recently added</option><option value="name">Name A–Z</option><option value="oldest">Oldest added</option><option value="largest">Largest first</option></select>
           <div class="view-toggle" aria-label="View mode"><button id="gridView" class="selected" aria-label="Grid view" type="button">▦</button><button id="listView" aria-label="List view" type="button">☷</button></div>
