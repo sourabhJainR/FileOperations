@@ -6,6 +6,9 @@ const $ = id => document.getElementById(id);
 const library = createFileLibrary();
 let allEntries = [];
 let view = "library";
+let trashEntries = [];
+let collections = [];
+let collectionFilter = "";
 let categoryFilter = "";
 let tagFilter = "";
 let selectedId = null;
@@ -69,6 +72,8 @@ function getVisibleEntries() {
     entries = entries.filter(entry => !entry.archived && Math.max(entry.lastOpenedAt || 0, entry.addedAt || 0) >= cutoff);
     entries.sort((a, b) => Math.max(b.lastOpenedAt || 0, b.addedAt || 0) - Math.max(a.lastOpenedAt || 0, a.addedAt || 0));
   } else if (view === "archives") entries = entries.filter(entry => entry.archived);
+  else if (view === "trash") entries = [...trashEntries];
+  else if (collectionFilter) entries = entries.filter(entry => (entry.collectionIds || []).includes(collectionFilter));
   else entries = entries.filter(entry => !entry.archived);
   if (categoryFilter) entries = entries.filter(entry => entry.category === categoryFilter);
   if (tagFilter) entries = entries.filter(entry => (entry.tags || []).includes(tagFilter));
@@ -91,6 +96,9 @@ function refreshSidebar() {
   $("allCount").textContent = active.length;
   $("favoriteCount").textContent = active.filter(entry => entry.favorite).length;
   $("archiveCount").textContent = allEntries.filter(entry => entry.archived).length;
+  $("trashCount").textContent = trashEntries.length;
+  $("collectionNav").innerHTML = collections.map(collection => `<button class="side-link" data-collection="${escapeHtml(collection.id)}">${escapeHtml(collection.name)}</button>`).join("");
+  $("collectionNav").querySelectorAll("[data-collection]").forEach(button => button.addEventListener("click", () => { collectionFilter = button.dataset.collection; view = "library"; categoryFilter = ""; tagFilter = ""; render(); }));
   const categoryCounts = new Map();
   active.forEach(entry => categoryCounts.set(entry.category, (categoryCounts.get(entry.category) || 0) + 1));
   document.querySelectorAll("[data-category]").forEach(button => {
@@ -187,15 +195,15 @@ function render() {
   refreshSidebar();
   renderFilters();
   const entries = getVisibleEntries();
-  const title = view === "favorites" ? "Favorites" : view === "recent" ? "Recently touched" : view === "archives" ? "Your archives" : categoryFilter ? categoryFilter : tagFilter ? "#" + tagFilter : "Your files";
+  const title = view === "favorites" ? "Favorites" : view === "recent" ? "Recently touched" : view === "archives" ? "Your archives" : view === "trash" ? "Trash" : collectionFilter ? (collections.find(c => c.id === collectionFilter)?.name || "Collection") : categoryFilter ? categoryFilter : tagFilter ? "#" + tagFilter : "Your files";
   $("resultsTitle").textContent = title;
   $("resultsCount").textContent = entries.length ? Math.min(entries.length, visibleCount) + " of " + entries.length + " files" : "No matching files";
-  $("pageTitle").textContent = view === "archives" ? "A quieter place for older files." : view === "favorites" ? "The files you return to." : view === "recent" ? "Pick up where you left off." : "Everything, in its place.";
-  $("pageSubtitle").textContent = view === "archives" ? "Archived files remain searchable and can be restored whenever you need them." : "One calm home for the files you care about. Search by name, purpose or tag.";
+  $("pageTitle").textContent = view === "archives" ? "A quieter place for older files." : view === "trash" ? "Recently removed files." : view === "favorites" ? "The files you return to." : view === "recent" ? "Pick up where you left off." : "Everything, in its place.";
+  $("pageSubtitle").textContent = view === "archives" ? "Archived files remain searchable and can be restored whenever you need them." : view === "trash" ? "Restore files or permanently delete them. Your original files outside FileKit are not affected." : "One calm home for the files you care about. Search by name, purpose, tags or indexed text.";
   $("fileGrid").classList.toggle("hidden", !entries.length);
   $("emptyState").classList.toggle("visible", !entries.length && allEntries.length === 0);
   $("emptyState").classList.toggle("hidden", entries.length > 0 || allEntries.length > 0);
-  $("dropZone").classList.toggle("hidden", view === "archives");
+  $("dropZone").classList.toggle("hidden", view === "archives" || view === "trash");
   $("fileGrid").classList.toggle("hidden", !entries.length);
   if (allEntries.length > 0 && !entries.length) {
     $("emptyState").classList.remove("visible");
@@ -206,8 +214,10 @@ function render() {
   refreshStats();
 }
 async function reload() {
-  const result = await library.listEntries({ limit: 10000, sort: "recent" });
+  const [result, trash, savedCollections] = await Promise.all([library.listEntries({ limit: 10000, sort: "recent" }), library.listTrash({ limit: 10000 }), library.listCollections()]);
   allEntries = result.items;
+  trashEntries = trash.items;
+  collections = savedCollections;
   render();
 }
 function typeLabel(entry) {
@@ -425,6 +435,10 @@ async function confirmArchive() {
 }
 function wireEvents() {
   $("addButton").addEventListener("click", () => $("filePicker").click());
+  $("backupExportButton").addEventListener("click", async () => { try { status("Preparing local library backup..."); const blob = await library.exportBackup(); downloadBlob(blob, "filekit-library-backup.json"); status("Backup exported. Store it somewhere safe."); } catch (error) { status(error.message, true); } });
+  $("backupImportButton").addEventListener("click", () => $("backupPicker").click());
+  $("backupPicker").addEventListener("change", async event => { const file = event.target.files?.[0]; if (!file) return; if (!confirm("Restore this backup into the current library? Matching IDs will be replaced.")) { event.target.value = ""; return; } try { const result = await library.importBackup(file); await reload(); status("Restored " + result.imported + " files and " + result.collections + " collections."); } catch (error) { status(error.message, true); } event.target.value = ""; });
+  $("createCollectionButton").addEventListener("click", async () => { const name = prompt("Collection name"); if (!name) return; try { await library.createCollection(name); await reload(); status("Collection created."); } catch (error) { status(error.message, true); } });
   $("addAnotherButton").addEventListener("click", () => $("filePicker").click());
   $("browseButton").addEventListener("click", () => $("filePicker").click());
   $("emptyAddButton").addEventListener("click", () => $("filePicker").click());
@@ -448,7 +462,7 @@ function wireEvents() {
     status(saved ? "The browser granted persistent storage for this site." : "Persistent storage was not granted. Export important files elsewhere as a backup.");
   });
   document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
-    view = button.dataset.view; categoryFilter = ""; tagFilter = ""; visibleCount = 100; render();
+    view = button.dataset.view; categoryFilter = ""; tagFilter = ""; collectionFilter = ""; visibleCount = 100; render();
   }));
   document.querySelectorAll("[data-category]").forEach(button => button.addEventListener("click", () => {
     categoryFilter = categoryFilter === button.dataset.category ? "" : button.dataset.category;
