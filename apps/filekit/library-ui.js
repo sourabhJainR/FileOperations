@@ -67,6 +67,7 @@ function entryMatches(entry, query) {
 function getVisibleEntries() {
   let entries = [...allEntries];
   if (view === "favorites") entries = entries.filter(entry => entry.favorite && !entry.archived);
+  if (view === "trash") entries = entries.filter(entry => entry.deletedAt);
   else if (view === "recent") {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     entries = entries.filter(entry => !entry.archived && Math.max(entry.lastOpenedAt || 0, entry.addedAt || 0) >= cutoff);
@@ -228,6 +229,7 @@ function renderDetails(entry) {
     $("detailsPanel").innerHTML = '<div class="details-empty"><div class="details-icon">⌁</div><strong>Select a file</strong><span>Purpose, tags, storage and quick actions will appear here.</span></div>';
     return;
   }
+  const inTrash = Boolean(entry.deletedAt);
   $("detailsPanel").innerHTML = '<div class="details-content">' +
     '<div class="details-preview" id="detailPreview"><span>' + escapeHtml(extension(entry.name)) + "</span></div>" +
     '<div class="eyebrow">' + escapeHtml(entry.category.toUpperCase()) + "</div>" +
@@ -247,6 +249,17 @@ function renderDetails(entry) {
     '<button class="button quiet" id="saveLabels" type="button">Save labels</button></div>' +
     '<div class="detail-section"><div class="detail-label">LOCATION</div><div class="detail-value">' + escapeHtml(entry.sourcePath || entry.folder || "FileKit Library") + "</div></div>" +
     '<div class="detail-actions"><button class="button quiet" id="archiveDetail" type="button">' + (entry.archived ? "Restore to library" : "Archive file") + "</button><button class=\"button quiet\" id=\"removeDetail\" type=\"button\">Remove from library</button></div></div>";
+  if (inTrash) {
+    $("archiveDetail").hidden = true; $("removeDetail").hidden = true;
+    const actions = document.createElement("div"); actions.className = "detail-actions";
+    actions.innerHTML = '<button class="button primary" id="restoreDetail" type="button">Restore from Trash</button><button class="button quiet" id="purgeDetail" type="button">Delete permanently</button>';
+    $("detailsPanel").querySelector(".details-content").append(actions);
+    $("restoreDetail").addEventListener("click", async () => { await library.restoreFromTrash(entry.id); selectedId = null; await reload(); renderDetails(null); status("File restored."); });
+    $("purgeDetail").addEventListener("click", async () => { if (!confirm("Permanently delete this FileKit copy? This cannot be undone.")) return; await library.permanentlyDelete(entry.id); selectedId = null; await reload(); renderDetails(null); status("File permanently deleted."); });
+  } else {
+    $("removeDetail").textContent = "Move to Trash";
+    $("removeDetail").addEventListener("click", async () => { if (!confirm("Move this file to Trash? You can restore it later.")) return; await library.moveToTrash(entry.id); selectedId = null; await reload(); renderDetails(null); status("File moved to Trash."); });
+  }
   $("downloadDetail").addEventListener("click", () => downloadEntry(entry.id));
   $("favoriteDetail").addEventListener("click", async () => {
     await library.updateEntry(entry.id, { favorite: !entry.favorite });
@@ -265,14 +278,6 @@ function renderDetails(entry) {
     await reload();
     renderDetails(allEntries.find(item => item.id === entry.id));
     status(entry.archived ? "File restored to your library." : "File moved to Archives.");
-  });
-  $("removeDetail").addEventListener("click", async () => {
-    if (!confirm("Remove this copy from the FileKit library? Your original file outside FileKit will not be affected.")) return;
-    await library.deleteEntry(entry.id);
-    selectedId = null;
-    await reload();
-    renderDetails(null);
-    status("File removed from the local library.");
   });
   loadPreview(entry).catch(() => {});
 }
@@ -462,7 +467,7 @@ function wireEvents() {
     status(saved ? "The browser granted persistent storage for this site." : "Persistent storage was not granted. Export important files elsewhere as a backup.");
   });
   document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
-    view = button.dataset.view; categoryFilter = ""; tagFilter = ""; collectionFilter = ""; visibleCount = 100; render();
+    view = button.dataset.view; categoryFilter = ""; tagFilter = ""; collectionFilter = ""; visibleCount = 100; selectedId = null; renderDetails(null); render();
   }));
   document.querySelectorAll("[data-category]").forEach(button => button.addEventListener("click", () => {
     categoryFilter = categoryFilter === button.dataset.category ? "" : button.dataset.category;
