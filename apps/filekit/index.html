@@ -6,6 +6,8 @@
 </style></head><body><header><div><h1>FileKit</h1><p>Everyday file tools. Private processing in your browser.</p></div><div class="row"><a class="library-link" href="./library.html">Open File Library</a><button class="secondary" id="useApp" type="button">Use FileKit</button><button class="secondary" id="installApp" type="button">Install FileKit</button></div></header><main><div class="notice"><strong>Privacy:</strong> selected files are processed in this browser session and are not uploaded to FileKit servers. Processing libraries are bundled with the application build. Selected files stay in this browser session and are not sent to a FileKit processing server. Offline use is available only after the app shell and required assets have been cached on a successful visit.</div><div class="layout"><aside class="panel nav" id="nav"></aside><section class="workspace"><h2 id="heading"></h2><p class="sub" id="desc"></p><div class="drop" id="drop"><strong>Drop files here</strong><br>or <button class="secondary" id="choose">Choose files</button><input type="file" id="picker" multiple hidden></div><ul class="filelist" id="files"></ul><div id="controls"></div><div id="installHelp" hidden aria-live="polite"></div><div class="row"><button class="action" id="run">Process</button><button class="secondary" id="clear">Clear files</button></div><div id="status"></div><div class="preview" id="preview"></div></section></div><footer>FileKit · Static SPA · Best-effort conversion fidelity depends on file type and browser.</footer></main>
 <script type="module">
 import * as PDFLibModule from "pdf-lib";
+import { encodeFileToBase64, decodeBase64ToBlob, safeDownloadName } from "./base64.js";
+window.FileKitBase64 = { encodeFileToBase64, decodeBase64ToBlob, safeDownloadName };
 import * as pdfjs from "pdfjs-dist";
 import * as XLSXModule from "xlsx";
 import JSZipModule from "jszip";
@@ -81,29 +83,16 @@ else if(tool==='docx'){if(files.length!==1)throw Error('Select one DOCX.');let r
 else if(tool==='txtconvert'){let t=$('text').value;if(!t&&files.length)t=await files[0].text();if($('format').value==='html'){let safe=t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/\n/g,'<br>');download(new Blob(['<!doctype html><meta charset="utf-8"><article>'+safe+'</article>'],{type:'text/html'}),'converted.html')}else download(new Blob([t],{type:'text/plain'}),'text.txt')}
 else if(tool==='zip'){let mode=$('zipmode').value,z=new JSZip();if(mode==='pack'){if(!files.length)throw Error('Select files.');files.forEach(f=>z.file(f.name,f))}else{if(!files.length)throw Error('Select ZIP files.');for(const f of files){let loaded=await JSZip.loadAsync(f);for(const n in loaded.files){if(!loaded.files[n].dir)z.file(f.name.replace(/\.zip$/i,'')+'/'+n,loaded.files[n].async('blob'))}}}download(await z.generateAsync({type:'blob'}),mode==='pack'?'files.zip':'extracted-files.zip')}
 else if(tool==='base64'){
-const mode=$('b64mode').value,limit=64*1024*1024;
+const mode=$('b64mode').value;
 if(mode==='file'){
 if(files.length!==1)throw Error('Select exactly one file to encode.');
-const file=files[0];if(file.size>limit)throw Error('File exceeds the 64 MiB limit.');
-const bytes=new Uint8Array(await read(file));let binary='',chunk=0x8000;
-for(let i=0;i<bytes.length;i+=chunk)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+chunk,bytes.length)));
-const encoded=btoa(binary),mime=$('b64mime').value.trim()||file.type||'application/octet-stream';
-$('b64text').value=$('b64dataurl').checked?'data:'+mime+';base64,'+encoded:encoded;
-$('b64name').value=file.name+'.base64.txt';
-download(new Blob([$('b64text').value],{type:'text/plain;charset=utf-8'}),$('b64name').value);
+const file=files[0],encoded=await FileKitBase64.encodeFileToBase64(file,{dataUrl:$('b64dataurl').checked,mimeType:$('b64mime').value.trim()||file.type});
+$('b64text').value=encoded;
+$('b64name').value=FileKitBase64.safeDownloadName(file.name+'.base64.txt');
+download(new Blob([encoded],{type:'text/plain;charset=utf-8'}),$('b64name').value);
 }else{
-let input=$('b64text').value.trim();if(!input)throw Error('Paste Base64 data to decode.');
-let mime=$('b64mime').value.trim(),match=input.match(/^data:([^;,]+)?;base64,/i);
-if(match){if(!mime&&match[1])mime=match[1];input=input.slice(match[0].length)}
-input=input.replace(/\\s+/g,'');
-if(!/^[A-Za-z0-9+/]*={0,2}$/.test(input)||input.length%4===1)throw Error('Invalid Base64 characters or padding.');
-if(input.length>Math.ceil(limit*4/3)+4)throw Error('Decoded content may exceed the 64 MiB limit.');
-const binary=atob(input),bytes=new Uint8Array(binary.length);
-for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-if(bytes.length>limit)throw Error('Decoded file exceeds the 64 MiB limit.');
-const name=$('b64name').value.trim()||'decoded-file.bin';
-if(/[\\/\\0-\\x1f]/.test(name)||name==='.'||name==='..')throw Error('Use a safe filename without path separators or control characters.');
-download(new Blob([bytes],{type:mime||'application/octet-stream'}),name);
+const result=FileKitBase64.decodeBase64ToBlob($('b64text').value,{mimeType:$('b64mime').value.trim()});
+download(result.blob,FileKitBase64.safeDownloadName($('b64name').value));
 }
 }
 else if(tool==='info'){$('preview').innerHTML='<div class="diff">'+files.map(f=>f.name+'\nSize: '+fmt(f.size)+'\nType: '+(f.type||'unknown')+'\nLast modified: '+new Date(f.lastModified).toLocaleString()).join('\n\n')+'</div>'}
