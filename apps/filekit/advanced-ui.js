@@ -35,8 +35,8 @@ $("fk-run").onclick=async()=>{const op=$("fk-operation").value,files=selected();
 try{if(op==="csv-dedupe"||op==="csv-split"){
  validateFiles(files);if(files.length!==1||!files[0].name.toLowerCase().endsWith(".csv"))throw new Error("Choose exactly one CSV file.");
  const source=await files[0].text(),workbook=XLSX.read(source,{type:"string",raw:false}),sheet=workbook.Sheets[workbook.SheetNames[0]],rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:"",raw:false});
- if(op==="csv-dedupe"){const result=removeDuplicateRows(rows),out=XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(result.rows));save(new Blob([out],{type:"text/csv;charset=utf-8"}),files[0].name.replace(/\\.csv$/i,"")+"-deduplicated.csv");status("Removed "+result.removed+" duplicate row(s).");}
- else {const groups=splitRowsByColumn(rows,$("fk-value").value),zip=new JSZip();for(const group of groups){const out=XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(group.rows));const safe=String(group.value).replace(/[^a-z0-9_-]+/gi,"_").slice(0,60)||"blank";zip.file(safe+".csv",out);}save(await zip.generateAsync({type:"blob"}),files[0].name.replace(/\\.csv$/i,"")+"-split.zip");status("Created "+groups.length+" CSV file(s) by column value.");}
+ if(op==="csv-dedupe"){const result=removeDuplicateRows(rows),out=XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(result.rows));save(new Blob([out],{type:"text/csv;charset=utf-8"}),files[0].name.replace(/\.csv$/i,"")+"-deduplicated.csv");status("Removed "+result.removed+" duplicate row(s).");}
+ else {const groups=splitRowsByColumn(rows,$("fk-value").value),zip=new JSZip();for(const group of groups){const out=XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(group.rows));const safe=String(group.value).replace(/[^a-z0-9_-]+/gi,"_").slice(0,60)||"blank";zip.file(safe+".csv",out);}save(await zip.generateAsync({type:"blob"}),files[0].name.replace(/\.csv$/i,"")+"-split.zip");status("Created "+groups.length+" CSV file(s) by column value.");}
 }
 else if(op==="zip-process"){
  validateFiles(files);if(files.some(f=>!/\.zip$/i.test(f.name)))throw new Error("Choose ZIP files only.");
