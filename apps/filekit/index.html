@@ -37,7 +37,8 @@ const tools=[
 ['docx','DOCX to text','Extract text from DOCX using Mammoth.'],
 ['txtconvert','Text / HTML','Convert plain text to HTML or save HTML/text as files.'],
 ['zip','ZIP files','Pack selected files into ZIP. Extract ZIP archives into a downloadable ZIP.'],
-['info','File info','Show file sizes, MIME types and basic details.']
+['info','File info','Show file sizes, MIME types and basic details.'],
+['base64','Base64 ↔ File','Convert any file to Base64, or decode Base64 into a downloadable file.']
 ];
 let files=[],tool='home';const $=id=>document.getElementById(id);
 function fmt(n){return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB'}
@@ -54,6 +55,7 @@ case'xlsx':c='<div class="field"><label>Output</label><select id="format"><optio
 case'txtconvert':c='<div class="field"><label>Output</label><select id="format"><option>html</option><option>txt</option></select></div><textarea id="text" rows="6" style="width:100%" placeholder="Paste text or HTML here (or choose a text file)"></textarea>';break;
 case'zip':c='<div class="field"><label>Mode</label><select id="zipmode"><option value="pack">Pack files into ZIP</option><option value="extract">Extract ZIP files (repack output)</option></select></div>';break;
 case'pdfcompare':case'xlscompare':case'imgcompare':c='<p class="small">Choose at least two files to compare. Files are compared in selection order.</p>';break;
+case'base64':c='<div class="field"><label>Direction</label><select id="b64mode"><option value="file">File to Base64</option><option value="decode">Base64 to file</option></select></div><div class="field"><label>Output filename</label><input id="b64name" value="decoded-file.bin" maxlength="180"></div><div class="field"><label>MIME type (optional)</label><input id="b64mime" placeholder="application/octet-stream" maxlength="120"></div><div class="field"><label><input id="b64dataurl" type="checkbox"> Include Data URL prefix when encoding</label></div><textarea id="b64text" rows="9" style="width:100%" placeholder="Paste Base64 here when decoding. Encoded output appears here when converting a file."></textarea><p class="small">Local processing. Maximum input/output size: 64 MiB. Whitespace in Base64 is ignored; malformed data is rejected.</p>';break;
 case'pdfmerge':case'imgpdf':case'pdftxt':case'docx':case'info':c='';break;
 } $('controls').innerHTML=c;if(tool==='home')$('controls').querySelectorAll('.tooltile').forEach((tile,index)=>{tile.setAttribute('role','button');tile.setAttribute('tabindex','0');tile.setAttribute('aria-label','Open '+tools[index+1][1]);const open=()=>select(tools[index+1][0]);tile.addEventListener('click',open);tile.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}})})}
 function renderFiles(){$('files').innerHTML=files.map((f,i)=>'<li><span>'+f.name+' <span class="small">'+fmt(f.size)+'</span></span><button class="secondary" data-i="'+i+'">Remove</button></li>').join('');$('files').querySelectorAll('button').forEach(b=>b.onclick=()=>{files.splice(+b.dataset.i,1);renderFiles()})}
@@ -78,6 +80,32 @@ else if(tool==='xlscompare'){if(files.length!==2)throw Error('Select exactly two
 else if(tool==='docx'){if(files.length!==1)throw Error('Select one DOCX.');let r=await mammoth.extractRawText({arrayBuffer:await read(files[0])});download(new Blob([r.value],{type:'text/plain'}),files[0].name+'.txt')}
 else if(tool==='txtconvert'){let t=$('text').value;if(!t&&files.length)t=await files[0].text();if($('format').value==='html'){let safe=t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/\n/g,'<br>');download(new Blob(['<!doctype html><meta charset="utf-8"><article>'+safe+'</article>'],{type:'text/html'}),'converted.html')}else download(new Blob([t],{type:'text/plain'}),'text.txt')}
 else if(tool==='zip'){let mode=$('zipmode').value,z=new JSZip();if(mode==='pack'){if(!files.length)throw Error('Select files.');files.forEach(f=>z.file(f.name,f))}else{if(!files.length)throw Error('Select ZIP files.');for(const f of files){let loaded=await JSZip.loadAsync(f);for(const n in loaded.files){if(!loaded.files[n].dir)z.file(f.name.replace(/\.zip$/i,'')+'/'+n,loaded.files[n].async('blob'))}}}download(await z.generateAsync({type:'blob'}),mode==='pack'?'files.zip':'extracted-files.zip')}
+else if(tool==='base64'){
+const mode=$('b64mode').value,limit=64*1024*1024;
+if(mode==='file'){
+if(files.length!==1)throw Error('Select exactly one file to encode.');
+const file=files[0];if(file.size>limit)throw Error('File exceeds the 64 MiB limit.');
+const bytes=new Uint8Array(await read(file));let binary='',chunk=0x8000;
+for(let i=0;i<bytes.length;i+=chunk)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+chunk,bytes.length)));
+const encoded=btoa(binary),mime=$('b64mime').value.trim()||file.type||'application/octet-stream';
+$('b64text').value=$('b64dataurl').checked?'data:'+mime+';base64,'+encoded:encoded;
+$('b64name').value=file.name+'.base64.txt';
+download(new Blob([$('b64text').value],{type:'text/plain;charset=utf-8'}),$('b64name').value);
+}else{
+let input=$('b64text').value.trim();if(!input)throw Error('Paste Base64 data to decode.');
+let mime=$('b64mime').value.trim(),match=input.match(/^data:([^;,]+)?;base64,/i);
+if(match){if(!mime&&match[1])mime=match[1];input=input.slice(match[0].length)}
+input=input.replace(/\\s+/g,'');
+if(!/^[A-Za-z0-9+/]*={0,2}$/.test(input)||input.length%4===1)throw Error('Invalid Base64 characters or padding.');
+if(input.length>Math.ceil(limit*4/3)+4)throw Error('Decoded content may exceed the 64 MiB limit.');
+const binary=atob(input),bytes=new Uint8Array(binary.length);
+for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+if(bytes.length>limit)throw Error('Decoded file exceeds the 64 MiB limit.');
+const name=$('b64name').value.trim()||'decoded-file.bin';
+if(/[\\/\\0-\\x1f]/.test(name)||name==='.'||name==='..')throw Error('Use a safe filename without path separators or control characters.');
+download(new Blob([bytes],{type:mime||'application/octet-stream'}),name);
+}
+}
 else if(tool==='info'){$('preview').innerHTML='<div class="diff">'+files.map(f=>f.name+'\nSize: '+fmt(f.size)+'\nType: '+(f.type||'unknown')+'\nLast modified: '+new Date(f.lastModified).toLocaleString()).join('\n\n')+'</div>'}
 else $('status').textContent='Select a tool from the left.';
 $('status').textContent='Done. Download(s) created. Check format fidelity before relying on converted files.'}catch(e){$('status').textContent='Failed: '+e.message} }
